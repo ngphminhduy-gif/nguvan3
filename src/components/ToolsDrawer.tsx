@@ -1,6 +1,7 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { QRCodeSVG } from 'qrcode.react';
 import {
+  AlertTriangle,
   Check,
   Copy,
   ExternalLink,
@@ -12,15 +13,20 @@ import {
   Monitor,
   Pause,
   Play,
+  Plus,
   RotateCcw,
+  Square,
   Timer,
   Trash2,
+  Volume2,
+  VolumeX,
   X
 } from 'lucide-react';
-import { EXTRA_SLIDE_SLOT_META, SLIDES } from '../content/slides';
+import { EXTRA_SLIDE_SLOT_META, SLIDES, SURVEY_DURATION_MS } from '../content/slides';
 import { compressImageToSharedJpeg } from '../services/imageStorage';
 import { surveyStore } from '../services/surveyStore';
 import { formatSecondsClock } from '../utils/presentationHelpers';
+import { getEffectiveRemainingMs } from '../utils/surveyLogic';
 import { sanitizeImageTransform } from '../utils/slideOverrides';
 import {
   buildHashShareViewUrl,
@@ -43,6 +49,8 @@ interface ToolsDrawerProps {
   assets: Partial<Record<SharedAssetSlotId, ImageAssetRecord>>;
   r1RealCount: number;
   r1FakeCount: number;
+  projectorConnected?: boolean;
+  projectorAudioUnlocked?: boolean;
   onUpdateLive: (patch: Partial<LivePresentationState>) => void;
   onSetHighlight: (idx: number) => void;
   onJumpToSlide?: (slideNum: number) => void;
@@ -65,6 +73,8 @@ export const ToolsDrawer: React.FC<ToolsDrawerProps> = ({
   assets,
   r1RealCount,
   r1FakeCount,
+  projectorConnected = false,
+  projectorAudioUnlocked = false,
   onUpdateLive,
   onSetHighlight,
   onJumpToSlide,
@@ -81,7 +91,7 @@ export const ToolsDrawer: React.FC<ToolsDrawerProps> = ({
 }) => {
   const [activeTab, setActiveTab] = useState<ToolsTabId>('survey');
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
-  const [confirmClearRound, setConfirmClearRound] = useState<1 | 2 | null>(null);
+  const [confirmClearResults, setConfirmClearResults] = useState(false);
   const [confirmClearFake, setConfirmClearFake] = useState(false);
   const [uploadingSlot, setUploadingSlot] = useState<{
     slotId: SharedAssetSlotId;
@@ -92,17 +102,38 @@ export const ToolsDrawer: React.FC<ToolsDrawerProps> = ({
   const [assetError, setAssetError] = useState<string | null>(null);
   const [newPin, setNewPin] = useState(currentPin);
   const [pinSavedMsg, setPinSavedMsg] = useState<string | null>(null);
+  const [serverNowMs, setServerNowMs] = useState<number>(() => surveyStore.getServerNowMs());
+
+  useEffect(() => {
+    if (!open || activeTab !== 'survey') return;
+    setServerNowMs(surveyStore.getServerNowMs());
+    const id = window.setInterval(() => {
+      setServerNowMs(surveyStore.getServerNowMs());
+    }, 250);
+    return () => window.clearInterval(id);
+  }, [open, activeTab]);
 
   if (!open) return null;
 
   const isInIframe = typeof window !== 'undefined' && window.self !== window.top;
   const publicUrlCheck = validatePublicUrl(live.publicUrl, isInIframe);
-  const testQrUrl = buildHashSurveyUrl(live.publicUrl, 1);
+  const testQrUrl = buildHashSurveyUrl(live.publicUrl);
   const shareViewUrl = buildHashShareViewUrl(live.publicUrl);
   const projectorLink =
     typeof window !== 'undefined'
       ? `${window.location.origin}${window.location.pathname}#/chieu`
       : '#/chieu';
+
+  const surveyStatus = live.surveyStatus ?? (live.round1Open ? 'running' : 'idle');
+  const remainingMs = getEffectiveRemainingMs(live, serverNowMs);
+  const remainingSec = Math.ceil(remainingMs / 1000);
+  const isSurveyRunning = surveyStatus === 'running' && remainingMs > 0;
+  const isSurveyPaused = surveyStatus === 'paused';
+  const isSurveyClosed =
+    surveyStatus === 'closed' || (surveyStatus === 'running' && remainingMs <= 0);
+  const soundEnabled = live.soundEnabled !== false;
+  const soundVolume = live.soundVolume ?? 70;
+  const muteInRehearsal = live.muteInRehearsal !== false;
 
   const copyText = async (key: string, value: string) => {
     try {
@@ -212,58 +243,159 @@ export const ToolsDrawer: React.FC<ToolsDrawerProps> = ({
           {activeTab === 'survey' && (
             <>
               <section className="space-y-3 rounded-2xl border border-[#C8963E]/35 bg-[#FBF8F1] p-4">
-                <h3 className="text-sm font-bold text-[#1F1A17]">Đóng / mở khảo sát thời gian thực</h3>
-                {([1] as const).map((round) => {
-                  const isOpen = live.round1Open;
-                  const realCount = r1RealCount;
-                  const fakeCount = r1FakeCount;
-                  return (
-                    <div
-                      key={round}
-                      className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#1F1A17]/12 bg-[#F6EEDC]/70 p-3"
-                    >
-                      <div>
-                        <div className="text-sm font-bold">Khảo sát lớp (Slide 4–5)</div>
-                        <div className="tabular-nums text-xs text-[#1F1A17]/75">
-                          {realCount} phản hồi thật
-                          {live.rehearsalMode && fakeCount > 0 ? ` (+${fakeCount} giả)` : ''}
-                        </div>
-                      </div>
-                      <div className="flex items-center gap-2">
-                        <button
-                          type="button"
-                          onClick={() => onUpdateLive({ round1Open: !isOpen })}
-                          className={`min-h-[44px] rounded-xl px-3.5 text-xs font-bold ${
-                            isOpen
-                              ? 'bg-[#2F6F6B] text-white'
-                              : 'border border-[#1F1A17]/20 bg-white text-[#1F1A17]'
-                          }`}
-                        >
-                          {isOpen ? 'Đang MỞ' : 'Đang ĐÓNG'}
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setConfirmClearRound(round)}
-                          className="min-h-[44px] rounded-xl border border-[#B3261E]/35 bg-white px-3 text-xs font-semibold text-[#B3261E] hover:bg-[#B3261E]/10"
-                        >
-                          Xóa kết quả
-                        </button>
-                      </div>
+                <div className="flex items-center justify-between gap-2">
+                  <div>
+                    <h3 className="text-sm font-bold text-[#1F1A17]">
+                      Khảo sát lớp &amp; Đếm ngược 2:30 (S4–S5, S11)
+                    </h3>
+                    <div className="tabular-nums text-xs text-[#1F1A17]/75">
+                      {r1RealCount} phản hồi thật
+                      {live.rehearsalMode && r1FakeCount > 0 ? ` (+${r1FakeCount} giả)` : ''}
                     </div>
-                  );
-                })}
+                  </div>
+                  <div
+                    data-testid="drawer-survey-countdown"
+                    className={`rounded-xl border px-3 py-1.5 text-lg font-extrabold tabular-nums ${
+                      isSurveyClosed || (isSurveyRunning && remainingSec <= 10)
+                        ? 'border-[#B3261E]/60 bg-[#B3261E]/10 text-[#B3261E]'
+                        : isSurveyPaused
+                          ? 'border-[#C8963E] bg-[#C8963E]/15 text-[#7C2D12]'
+                          : 'border-[#2F6F6B]/40 bg-white text-[#2F6F6B]'
+                    }`}
+                  >
+                    {isSurveyClosed ? '00:00' : formatSecondsClock(remainingSec)}
+                  </div>
+                </div>
 
-                {confirmClearRound !== null && (
+                <div className="flex flex-wrap items-center gap-2">
+                  {isSurveyRunning ? (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        onUpdateLive({
+                          round1Open: false,
+                          surveyStatus: 'paused',
+                          pausedRemainingMs: remainingMs,
+                          closesAtMs: null
+                        })
+                      }
+                      className="inline-flex min-h-[44px] flex-1 items-center justify-center gap-1.5 rounded-xl bg-[#C8963E] px-3 text-xs font-bold text-white hover:bg-[#b58431]"
+                    >
+                      <Pause className="h-4 w-4" />
+                      <span>Tạm dừng</span>
+                    </button>
+                  ) : isSurveyPaused ? (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        onUpdateLive({
+                          round1Open: true,
+                          surveyStatus: 'running',
+                          closesAtMs:
+                            surveyStore.getServerNowMs() +
+                            (live.pausedRemainingMs ?? SURVEY_DURATION_MS),
+                          pausedRemainingMs: null
+                        })
+                      }
+                      className="inline-flex min-h-[44px] flex-1 items-center justify-center gap-1.5 rounded-xl bg-[#2F6F6B] px-3 text-xs font-bold text-white hover:bg-[#245956]"
+                    >
+                      <Play className="h-4 w-4" />
+                      <span>Tiếp tục</span>
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        onUpdateLive({
+                          round1Open: true,
+                          surveyStatus: 'running',
+                          closesAtMs: surveyStore.getServerNowMs() + SURVEY_DURATION_MS,
+                          pausedRemainingMs: null
+                        })
+                      }
+                      className="inline-flex min-h-[44px] flex-1 items-center justify-center gap-1.5 rounded-xl bg-[#2F6F6B] px-3 text-xs font-bold text-white hover:bg-[#245956]"
+                    >
+                      <Play className="h-4 w-4" />
+                      <span>Bắt đầu 2:30</span>
+                    </button>
+                  )}
+
+                  {(isSurveyRunning || isSurveyPaused) && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (isSurveyRunning) {
+                          const base = live.closesAtMs ?? surveyStore.getServerNowMs();
+                          onUpdateLive({ closesAtMs: base + 30_000 });
+                        } else {
+                          onUpdateLive({
+                            pausedRemainingMs: (live.pausedRemainingMs ?? 0) + 30_000
+                          });
+                        }
+                      }}
+                      className="inline-flex min-h-[44px] items-center justify-center gap-1 rounded-xl border border-[#1F1A17]/20 bg-white px-3 text-xs font-bold hover:bg-[#EDE2C8]"
+                    >
+                      <Plus className="h-3.5 w-3.5" />
+                      <span>30 giây</span>
+                    </button>
+                  )}
+
+                  {surveyStatus !== 'idle' && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        onUpdateLive({
+                          round1Open: false,
+                          surveyStatus: 'idle',
+                          closesAtMs: null,
+                          pausedRemainingMs: null
+                        })
+                      }
+                      className="inline-flex min-h-[44px] items-center justify-center gap-1 rounded-xl border border-[#1F1A17]/20 bg-white px-3 text-xs font-semibold hover:bg-[#EDE2C8]"
+                    >
+                      <RotateCcw className="h-3.5 w-3.5" />
+                      <span>Đặt lại</span>
+                    </button>
+                  )}
+
+                  {(isSurveyRunning || isSurveyPaused) && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        onUpdateLive({
+                          round1Open: false,
+                          surveyStatus: 'closed',
+                          closesAtMs: null,
+                          pausedRemainingMs: null
+                        })
+                      }
+                      className="inline-flex min-h-[44px] items-center justify-center gap-1 rounded-xl border border-[#B3261E]/40 bg-white px-3 text-xs font-bold text-[#B3261E] hover:bg-[#B3261E]/10"
+                    >
+                      <Square className="h-3.5 w-3.5" />
+                      <span>Đóng sớm</span>
+                    </button>
+                  )}
+
+                  <button
+                    type="button"
+                    onClick={() => setConfirmClearResults(true)}
+                    className="min-h-[44px] rounded-xl border border-[#B3261E]/35 bg-white px-3 text-xs font-semibold text-[#B3261E] hover:bg-[#B3261E]/10"
+                  >
+                    Xóa kết quả
+                  </button>
+                </div>
+
+                {confirmClearResults && (
                   <div className="rounded-xl border border-[#B3261E]/40 bg-[#B3261E]/10 p-3 text-xs">
                     <p className="font-bold text-[#B3261E]">
-                      Xác nhận xóa toàn bộ kết quả khảo sát?
+                      Xác nhận xóa toàn bộ kết quả khảo sát (Phần 1 &amp; Phần 2)?
                     </p>
                     <div className="mt-2 flex gap-2">
                       <button
                         type="button"
                         onClick={() => {
-                          void surveyStore.clearAllResultsForRound(confirmClearRound);
-                          setConfirmClearRound(null);
+                          void surveyStore.clearAllSurveyResults();
+                          setConfirmClearResults(false);
                         }}
                         className="min-h-[40px] rounded-lg bg-[#B3261E] px-3.5 font-bold text-white"
                       >
@@ -271,7 +403,7 @@ export const ToolsDrawer: React.FC<ToolsDrawerProps> = ({
                       </button>
                       <button
                         type="button"
-                        onClick={() => setConfirmClearRound(null)}
+                        onClick={() => setConfirmClearResults(false)}
                         className="min-h-[40px] rounded-lg border border-[#1F1A17]/20 bg-white px-3.5 font-semibold"
                       >
                         Hủy
@@ -279,6 +411,70 @@ export const ToolsDrawer: React.FC<ToolsDrawerProps> = ({
                     </div>
                   </div>
                 )}
+              </section>
+
+              <section className="space-y-3 rounded-2xl border border-[#C8963E]/35 bg-[#FBF8F1] p-4">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 text-sm font-bold text-[#1F1A17]">
+                    {soundEnabled ? (
+                      <Volume2 className="h-4 w-4 text-[#2F6F6B]" />
+                    ) : (
+                      <VolumeX className="h-4 w-4 text-[#B3261E]" />
+                    )}
+                    <span>Âm thanh màn Chiếu</span>
+                  </div>
+                  <button
+                    type="button"
+                    data-testid="toggle-projector-sound-btn"
+                    onClick={() => onUpdateLive({ soundEnabled: !soundEnabled })}
+                    className={`min-h-[40px] rounded-xl px-3.5 text-xs font-bold ${
+                      soundEnabled
+                        ? 'bg-[#2F6F6B] text-white'
+                        : 'border border-[#1F1A17]/20 bg-white text-[#1F1A17]'
+                    }`}
+                  >
+                    {soundEnabled ? 'Đang BẬT' : 'Đang TẮT'}
+                  </button>
+                </div>
+
+                {projectorConnected && !projectorAudioUnlocked && soundEnabled && (
+                  <div
+                    data-testid="drawer-projector-audio-warning"
+                    className="flex items-start gap-2 rounded-xl border border-[#C8963E]/60 bg-[#C8963E]/15 px-3 py-2 text-xs font-semibold text-[#7C2D12]"
+                  >
+                    <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-[#B3261E]" />
+                    <span>
+                      Màn CHIẾU chưa kích hoạt âm thanh. Hãy nhấp chuột 1 lần trên tab CHIẾU để trình duyệt cho phép phát tiếng.
+                    </span>
+                  </div>
+                )}
+
+                <div className="flex items-center gap-3">
+                  <label
+                    htmlFor="projector-sound-volume"
+                    className="shrink-0 text-xs font-semibold tabular-nums text-[#1F1A17]/80"
+                  >
+                    Âm lượng ({soundVolume}%)
+                  </label>
+                  <input
+                    id="projector-sound-volume"
+                    type="range"
+                    min={0}
+                    max={100}
+                    value={soundVolume}
+                    disabled={!soundEnabled}
+                    onChange={(e) => onUpdateLive({ soundVolume: Number(e.target.value) })}
+                    className="flex-1 accent-[#2F6F6B] disabled:opacity-40"
+                  />
+                  <button
+                    type="button"
+                    data-testid="test-projector-sound-btn"
+                    onClick={() => onUpdateLive({ soundTestAt: Date.now() })}
+                    className="min-h-[40px] shrink-0 rounded-xl border border-[#C8963E]/60 bg-white px-3 text-xs font-bold text-[#1F1A17] hover:bg-[#EDE2C8]"
+                  >
+                    Thử âm thanh
+                  </button>
+                </div>
               </section>
 
               <section className="space-y-3 rounded-2xl border border-[#C8963E]/35 bg-[#FBF8F1] p-4">
@@ -501,7 +697,7 @@ export const ToolsDrawer: React.FC<ToolsDrawerProps> = ({
               <div className="flex flex-wrap items-start justify-between gap-2">
                 <div>
                   <h3 className="text-sm font-bold text-[#1F1A17]">
-                    Ảnh minh họa 11 slide (kéo thả / chọn tệp · tự nén &amp; đồng bộ)
+                    Ảnh minh họa {SLIDES.length} slide (kéo thả / chọn tệp · tự nén &amp; đồng bộ)
                   </h3>
                   <p className="mt-0.5 text-xs text-[#1F1A17]/65">
                     Khung trống tự động ẩn trên màn CHIẾU. Mở Trình chỉnh sửa (E) để chọn bố cục nhiều khung, kéo căn hoặc dán Ctrl+V.
@@ -696,16 +892,37 @@ export const ToolsDrawer: React.FC<ToolsDrawerProps> = ({
                 </button>
               </div>
 
+              <div className="flex items-center justify-between gap-2 rounded-xl border border-[#1F1A17]/12 bg-white px-3 py-2.5">
+                <div>
+                  <div className="text-xs font-bold text-[#1F1A17]">Tắt âm khi Diễn tập</div>
+                  <div className="text-[11px] text-[#1F1A17]/65">
+                    Giữ im lặng khi thêm dữ liệu giả lúc diễn tập
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => onUpdateLive({ muteInRehearsal: !muteInRehearsal })}
+                  className={`min-h-[38px] rounded-xl px-3 text-xs font-bold ${
+                    muteInRehearsal
+                      ? 'bg-[#2F6F6B] text-white'
+                      : 'border border-[#1F1A17]/20 bg-white text-[#1F1A17]'
+                  }`}
+                >
+                  {muteInRehearsal ? 'Đang TẮT âm' : 'Đang BẬT âm'}
+                </button>
+              </div>
+
               <div className="flex">
                 <button
                   type="button"
                   onClick={() => {
                     onUpdateLive({ rehearsalMode: true });
                     void surveyStore.addRehearsalResponses(1, 32);
+                    void surveyStore.addRehearsalResponses(2, 32);
                   }}
                   className="min-h-[44px] w-full rounded-xl bg-[#2F6F6B] px-3 text-xs font-bold text-white hover:bg-[#245956]"
                 >
-                  +32 phản hồi giả (Khảo sát S4–S5)
+                  +32 phản hồi giả (Cả Phần 1 &amp; Phần 2)
                 </button>
               </div>
 

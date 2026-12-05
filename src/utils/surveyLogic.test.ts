@@ -4,9 +4,11 @@ import {
   advanceSlideOrStep,
   aggregateRound1,
   aggregateRound2,
+  computeScaledCounterSize,
   filterVisibleResponses,
   generateRehearsalResponses,
   getAutoSurveyTransition,
+  getEffectiveRemainingMs,
   getNextActionPreview,
   isValidRound1Answers,
   isValidRound2Answers,
@@ -31,7 +33,7 @@ import {
   isProjectorAlive,
   shouldAcceptRapidAction
 } from './presentationHelpers';
-import { SLIDES, ALLOWED_ASSET_SLOTS } from '../content/slides';
+import { SLIDES, ALLOWED_ASSET_SLOTS, SURVEY_DURATION_MS, imageLayouts } from '../content/slides';
 import { MOTION_TOKENS, getDurationSec } from '../styles/motionTokens';
 import {
   buildPresetSwitchLayoutPatch,
@@ -59,17 +61,19 @@ test('parseHashRoute handles all 4 app views and legacy query fallback', () => {
   assert.deepEqual(parseHashRoute('#/chieu'), { view: 'chieu' });
   assert.deepEqual(parseHashRoute('#/dieu-hanh'), { view: 'dieu-hanh', autoRehearsal: false });
   assert.deepEqual(parseHashRoute('#/dieu-hanh?rehearsal=1'), { view: 'dieu-hanh', autoRehearsal: true });
+  assert.deepEqual(parseHashRoute('#/khao-sat'), { view: 'khao-sat' });
   assert.deepEqual(parseHashRoute('#/khao-sat/1'), { view: 'khao-sat', round: 1 });
-  assert.deepEqual(parseHashRoute('#/khao-sat/2'), { view: 'picker' });
+  assert.deepEqual(parseHashRoute('#/khao-sat/2'), { view: 'khao-sat', round: 2 });
   assert.deepEqual(parseHashRoute('#/xem'), { view: 'xem' });
   assert.deepEqual(parseHashRoute('#/xem/5'), { view: 'xem', initialSlide: 5 });
-  assert.deepEqual(parseHashRoute('#/xem/99'), { view: 'xem', initialSlide: 11 });
+  assert.deepEqual(parseHashRoute('#/xem/99'), { view: 'xem', initialSlide: 12 });
   assert.equal(isReadOnlyShareHash('#/xem/5'), true);
   assert.equal(isReadOnlyShareHash('#/chieu'), false);
   assert.equal(isViewerSessionLocked(), false);
   lockViewerSession();
   assert.equal(buildHashShareViewUrl('https://lop12a.run.app/#/'), 'https://lop12a.run.app/#/xem');
-  assert.deepEqual(parseHashRoute('', '?view=survey&round=2'), { view: 'khao-sat', round: 1 });
+  assert.deepEqual(parseHashRoute('', '?view=survey'), { view: 'khao-sat' });
+  assert.deepEqual(parseHashRoute('', '?view=survey&round=2'), { view: 'khao-sat', round: 2 });
 });
 
 test('validatePublicUrl and buildHashSurveyUrl enforce https and warn on localhost/IP/iframe', () => {
@@ -91,11 +95,12 @@ test('validatePublicUrl and buildHashSurveyUrl enforce https and warn on localho
   const clean = validatePublicUrl('https://lop12a.run.app/#/', false);
   assert.equal(clean.isValidHttps, true);
   assert.equal(clean.warnings.length, 0);
+  assert.equal(buildHashSurveyUrl(clean.normalizedUrl), 'https://lop12a.run.app/#/khao-sat');
   assert.equal(buildHashSurveyUrl(clean.normalizedUrl, 1), 'https://lop12a.run.app/#/khao-sat/1');
-  assert.equal(formatShortDisplayUrl('https://lop12a.run.app/#/khao-sat/1'), 'lop12a.run.app/#/khao-sat/1');
+  assert.equal(formatShortDisplayUrl('https://lop12a.run.app/#/khao-sat'), 'lop12a.run.app/#/khao-sat');
 });
 
-test('progressive step navigation steps through 11 slides cleanly starting at step 0', () => {
+test('progressive step navigation steps through 12 slides cleanly starting at step 0', () => {
   // Slide 1 (0 steps) -> Slide 2 (step 0 ghost of 4 steps)
   assert.deepEqual(advanceSlideOrStep(1, 0), { slide: 2, step: 0, slideChanged: true });
   assert.deepEqual(advanceSlideOrStep(2, 0), { slide: 2, step: 1, slideChanged: false });
@@ -139,7 +144,7 @@ test('filterVisibleResponses and aggregations work accurately', () => {
   assert.ok(sorted2[0].count >= sorted2[1].count && sorted2[1].count >= sorted2[2].count);
 });
 
-test('validation, rehearsal generator, auto-survey transitions for 11 slides, and presentation helpers pass', () => {
+test('validation, rehearsal generator, auto-survey transitions for 12 slides, countdown & counter scale pass', () => {
   assert.equal(isValidRound1Answers({ hours: 'lt1', culture: 'often', view: 'booster' }), true);
   assert.equal(isValidRound2Answers({ actions: ['follow'] }), true);
   assert.equal(isValidRound2Answers({ actions: [] }), false);
@@ -148,13 +153,45 @@ test('validation, rehearsal generator, auto-survey transitions for 11 slides, an
   assert.equal(fake1.length, 20);
   assert.ok(fake1.every((i) => i.fake === true));
 
-  // Single-round survey: opens on slide 4, stays open on slide 5, closes when leaving {4, 5}; S9/S10 do not trigger survey transitions
-  assert.deepEqual(getAutoSurveyTransition(3, 4, { round1Open: false, round2Open: false }), { round1Open: true });
-  assert.deepEqual(getAutoSurveyTransition(4, 5, { round1Open: true, round2Open: false }), null);
-  assert.deepEqual(getAutoSurveyTransition(5, 6, { round1Open: true, round2Open: false }), { round1Open: false });
-  assert.deepEqual(getAutoSurveyTransition(8, 9, { round1Open: false, round2Open: false }), null);
-  assert.deepEqual(getAutoSurveyTransition(9, 10, { round1Open: false, round2Open: false }), null);
-  assert.deepEqual(getAutoSurveyTransition(10, 11, { round1Open: false, round2Open: false }), null);
+  // Unified QR survey with 2:30 server countdown: auto-starts on slide 4, stays running on slide 5, closes when leaving {4, 5}
+  const tNow = 1000000;
+  assert.deepEqual(
+    getAutoSurveyTransition(3, 4, { round1Open: false, round2Open: false, surveyStatus: 'idle' }, tNow),
+    {
+      round1Open: true,
+      surveyStatus: 'running',
+      closesAtMs: tNow + SURVEY_DURATION_MS,
+      pausedRemainingMs: null
+    }
+  );
+  assert.deepEqual(
+    getAutoSurveyTransition(4, 5, { round1Open: true, round2Open: false, surveyStatus: 'running', closesAtMs: tNow + 60000 }, tNow),
+    null
+  );
+  assert.deepEqual(
+    getAutoSurveyTransition(5, 6, { round1Open: true, round2Open: false, surveyStatus: 'running', closesAtMs: tNow + 60000 }, tNow),
+    {
+      round1Open: false,
+      surveyStatus: 'closed',
+      closesAtMs: tNow,
+      pausedRemainingMs: null
+    }
+  );
+  assert.deepEqual(getAutoSurveyTransition(8, 9, { round1Open: false, round2Open: false, surveyStatus: 'closed' }, tNow), null);
+  assert.deepEqual(getAutoSurveyTransition(10, 11, { round1Open: false, round2Open: false, surveyStatus: 'closed' }, tNow), null);
+  assert.deepEqual(getAutoSurveyTransition(11, 12, { round1Open: false, round2Open: false, surveyStatus: 'closed' }, tNow), null);
+
+  // Scaled counter grows smoothly from 120px (0) to 280px (40+)
+  assert.equal(computeScaledCounterSize(0), 120);
+  assert.equal(computeScaledCounterSize(20), 200);
+  assert.equal(computeScaledCounterSize(40), 280);
+  assert.equal(computeScaledCounterSize(99), 280);
+
+  // Remaining clock states
+  assert.equal(getEffectiveRemainingMs({ surveyStatus: 'idle', closesAtMs: null, pausedRemainingMs: null, round1Open: false }, tNow), SURVEY_DURATION_MS);
+  assert.equal(getEffectiveRemainingMs({ surveyStatus: 'running', closesAtMs: tNow + 45000, pausedRemainingMs: null, round1Open: true }, tNow), 45000);
+  assert.equal(getEffectiveRemainingMs({ surveyStatus: 'paused', closesAtMs: null, pausedRemainingMs: 90000, round1Open: false }, tNow), 90000);
+  assert.equal(getEffectiveRemainingMs({ surveyStatus: 'closed', closesAtMs: tNow - 5000, pausedRemainingMs: null, round1Open: false }, tNow), 0);
 
   assert.equal(formatSecondsClock(75), '01:15');
   assert.ok(Math.abs(calculateStageScale(1920, 1080, 0) - 1) < 0.001);
@@ -176,16 +213,22 @@ test('motion tokens, slide effect config integrity, and full reversible step nav
   assert.equal(getDurationSec('slow', false), 0.7);
   assert.equal(getDurationSec('slow', true), 0.15);
 
-  assert.equal(SLIDES.length, 11);
+  assert.equal(SLIDES.length, 12);
   for (const s of SLIDES) {
-    assert.ok(s.transitionMode === 'morph' || s.transitionMode === 'fade-through' || s.transitionMode === 'slide-push' || s.transitionMode === 'zoom-through');
+    assert.ok(
+      s.transitionMode === 'morph' ||
+      s.transitionMode === 'fade-through' ||
+      s.transitionMode === 'slide-push' ||
+      s.transitionMode === 'zoom-through' ||
+      s.transitionMode === 'return-drum'
+    );
     assert.ok(s.effects !== undefined);
     if (s.stepsCount > 0) {
       assert.equal(s.stepPreviews.length, s.stepsCount);
     }
   }
 
-  // Forward all the way from slide 1 to slide 11 step end, then reverse back identically
+  // Forward all the way from slide 1 to slide 12 step end, then reverse back identically
   const trail: Array<{ slide: number; step: number }> = [{ slide: 1, step: 0 }];
   let cur = { slide: 1, step: 0 };
   for (let i = 0; i < 60; i++) {
@@ -194,8 +237,8 @@ test('motion tokens, slide effect config integrity, and full reversible step nav
     cur = { slide: next.slide, step: next.step };
     trail.push(cur);
   }
-  assert.equal(cur.slide, 11);
-  assert.equal(cur.step, SLIDES[10].stepsCount);
+  assert.equal(cur.slide, 12);
+  assert.equal(cur.step, SLIDES[11].stepsCount);
 
   for (let i = trail.length - 1; i > 0; i--) {
     const back = retreatSlideOrStep(trail[i].slide, trail[i].step);
@@ -344,6 +387,7 @@ test('full-screen editor routing, QR preset restrictions, and multi-frame credit
   assert.equal(SLIDES[7].stepsCount, 2);
   assert.equal(SLIDES[8].stepsCount, 4);
   assert.equal(SLIDES[9].stepsCount, 3);
+  assert.equal(SLIDES[10].stepsCount, 2);
   assert.deepEqual(SLIDES[3].allowedImageLayouts, ['none']);
   assert.deepEqual(SLIDES[4].allowedImageLayouts, ['none', 'side-large', 'strip-3', 'grid-2x2']);
   assert.deepEqual(SLIDES[8].allowedImageLayouts, ['none', 'side-large', 'strip-3', 'grid-2x2']);
@@ -406,4 +450,75 @@ test('non-destructive preset switch, vault promotion, card duplication, and grid
   assert.equal(snapPctToGrid(-1.1), 0);
   assert.equal(snapPctToGrid(4.6), 5);
 });
+
+test('imageLayouts declarations for S2, S6, S7, S8 match 1920x1080 bounds and reveal specs', () => {
+  for (const slideNum of [2, 6, 7, 8] as const) {
+    const cfg = imageLayouts[slideNum];
+    assert.ok(cfg, `Missing imageLayouts[${slideNum}]`);
+    assert.equal(cfg.canvasWidth, 1920);
+    assert.equal(cfg.canvasHeight, 1080);
+    assert.equal(cfg.marginX, 80);
+    assert.equal(cfg.contentWidth, 1760);
+    assert.equal(cfg.contentHeight, 760);
+  }
+
+  // S2: 1210px 2x2 grid (589x364 cards) + 518px right column with 2 frames (518x364) at reveal steps 2 & 4
+  const s2 = imageLayouts[2];
+  assert.equal(s2.gridWidth, 1210);
+  assert.equal(s2.cardWidth, 589);
+  assert.equal(s2.cardHeight, 364);
+  assert.equal(s2.imageColWidth, 518);
+  assert.equal(s2.frames.length, 2);
+  assert.equal(s2.frames[0].width, 518);
+  assert.equal(s2.frames[0].height, 364);
+  assert.equal(s2.frames[0].badgeTone, 'jade');
+  assert.equal(s2.frames[0].revealStep, 2);
+  assert.equal(s2.frames[1].badgeTone, 'crimson');
+  assert.equal(s2.frames[1].revealStep, 4);
+
+  // S6 & S7 share identical 3-column 560px grid for smooth tone-morph (S6: 340px top images; S7: 300px bottom images + 32px gap)
+  const s6 = imageLayouts[6];
+  const s7 = imageLayouts[7];
+  assert.equal(s6.colWidth, 560);
+  assert.equal(s6.gapX, 40);
+  assert.equal(s6.frames.length, 3);
+  assert.deepEqual(s6.frames.map((f) => [f.width, f.height, f.revealStep]), [
+    [560, 340, 1],
+    [560, 340, 2],
+    [560, 340, 3]
+  ]);
+  assert.equal(s7.colWidth, 560);
+  assert.equal(s7.gapX, 40);
+  assert.equal(s7.gapY, 32);
+  assert.equal(s7.frames.length, 3);
+  assert.deepEqual(
+    s7.frames.map((f) => [f.slotId, f.colIndex, f.width, f.height, f.badgeText, f.badgeTone, f.revealStep]),
+    [
+      ['slide7_main', 0, 560, 300, 'Minh chứng', 'crimson', 1],
+      ['slide7_f2', 1, 560, 300, 'Minh chứng', 'crimson', 2],
+      ['slide7_f3', 2, 560, 300, 'Minh chứng', 'crimson', 3]
+    ]
+  );
+  assert.equal(SLIDES[6].defaultImageLayout, 'strip-3');
+
+  // Migrated old slide7_main stays in col 1 and extra slot slide7_f4 is safely preserved in vault
+  const resolvedS7 = resolveEffectiveImageLayout(SLIDES[6], undefined, {
+    slide7_main: { slotId: 'slide7_main', dataUrl: 'old-wide-img', caption: 'Nguồn cũ', updatedAt: 1 },
+    slide7_f4: { slotId: 'slide7_f4', dataUrl: 'extra-img', caption: 'Ảnh dư', updatedAt: 2 }
+  });
+  assert.equal(resolvedS7.activeSlots[0], 'slide7_main');
+  assert.ok(resolvedS7.activeSlots.includes('slide7_f4') || resolvedS7.vaultSlots.includes('slide7_f4'));
+
+  // S8: 2 equal 840px columns, max 840x400 image shrinking min 360px
+  const s8 = imageLayouts[8];
+  assert.equal(s8.colWidth, 840);
+  assert.equal(s8.gapX, 80);
+  assert.equal(s8.frames.length, 2);
+  assert.equal(s8.frames[0].width, 840);
+  assert.equal(s8.frames[0].height, 400);
+  assert.equal(s8.frames[0].minHeight, 360);
+  assert.equal(s8.frames[0].revealStep, 1);
+  assert.equal(s8.frames[1].revealStep, 2);
+});
+
 

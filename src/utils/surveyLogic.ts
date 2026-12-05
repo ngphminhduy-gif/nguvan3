@@ -1,5 +1,6 @@
 import type {
   ChartDatum,
+  LivePresentationState,
   Round1Aggregation,
   Round1Answers,
   Round1Culture,
@@ -11,7 +12,7 @@ import type {
   SurveyConfigState,
   SurveyResponseDoc
 } from '../types/survey';
-import { SLIDES } from '../content/slides';
+import { SLIDES, SURVEY_COUNT_SCALE_CONFIG, SURVEY_DURATION_MS } from '../content/slides';
 
 export const HOURS_OPTIONS: Array<{ value: Round1Hours; label: string; shortLabel: string; color: string }> = [
   { value: 'lt1', label: 'Dưới 1 giờ', shortLabel: '< 1 giờ', color: '#2F6F6B' },
@@ -228,26 +229,67 @@ export function generateRehearsalResponses(round: 1 | 2, count = 32, baseTimesta
   return results;
 }
 
+export function computeScaledCounterSize(count: number): number {
+  const { minSize, maxSize, minCount, maxCount } = SURVEY_COUNT_SCALE_CONFIG;
+  if (count <= minCount) return minSize;
+  if (count >= maxCount) return maxSize;
+  const ratio = (count - minCount) / Math.max(1, maxCount - minCount);
+  return Math.round(minSize + (maxSize - minSize) * ratio);
+}
+
+export function getEffectiveRemainingMs(
+  live: Pick<LivePresentationState, 'surveyStatus' | 'closesAtMs' | 'pausedRemainingMs' | 'round1Open'>,
+  serverNowMs: number
+): number {
+  const status = live.surveyStatus ?? (live.round1Open ? 'running' : 'idle');
+  if (status === 'idle') return SURVEY_DURATION_MS;
+  if (status === 'paused') {
+    return Math.max(0, live.pausedRemainingMs ?? SURVEY_DURATION_MS);
+  }
+  if (status === 'closed') {
+    return 0;
+  }
+  if (typeof live.closesAtMs === 'number') {
+    return Math.max(0, live.closesAtMs - serverNowMs);
+  }
+  return SURVEY_DURATION_MS;
+}
+
 export function getAutoSurveyTransition(
   prevSlideNumber: number,
   nextSlideNumber: number,
-  current: SurveyConfigState
+  current: SurveyConfigState,
+  nowMs = Date.now()
 ): Partial<SurveyConfigState> | null {
   if (prevSlideNumber === nextSlideNumber) return null;
 
-  const patch: Partial<SurveyConfigState> = {};
-  let changed = false;
-
-  if (nextSlideNumber === 4 && !current.round1Open) {
-    patch.round1Open = true;
-    changed = true;
+  const status = current.surveyStatus ?? (current.round1Open ? 'running' : 'idle');
+  if (nextSlideNumber === 4 && status === 'idle' && !current.round1Open) {
+    return {
+      round1Open: true,
+      surveyStatus: 'running',
+      closesAtMs: nowMs + SURVEY_DURATION_MS,
+      pausedRemainingMs: null
+    };
   }
-  if ((prevSlideNumber === 5 || prevSlideNumber === 4) && nextSlideNumber !== 4 && nextSlideNumber !== 5 && current.round1Open) {
-    patch.round1Open = false;
-    changed = true;
+  if (
+    (prevSlideNumber === 4 || prevSlideNumber === 5) &&
+    nextSlideNumber !== 4 &&
+    nextSlideNumber !== 5 &&
+    (current.round1Open || status === 'running')
+  ) {
+    return {
+      round1Open: false,
+      surveyStatus: 'closed',
+      closesAtMs:
+        typeof current.closesAtMs === 'number' && current.closesAtMs > nowMs
+          ? nowMs
+          : (current.closesAtMs ?? null),
+      pausedRemainingMs: null
+    };
   }
 
-  return changed ? patch : null;
+  return null;
 }
 
 export function getStepsCountForSlide(slideNumber: number, slidesList = SLIDES): number {

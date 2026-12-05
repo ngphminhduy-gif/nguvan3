@@ -525,10 +525,10 @@ export function mergeSlideWithOverride(
     ...(patch ?? {}),
     stats4: patch?.stats4 ?? (base.number === 3 ? DEFAULT_STATS_4 : base.stats4),
     chartTitles4: patch?.chartTitles4 ?? (base.number === 5 ? DEFAULT_CHART_TITLES_4 : base.chartTitles4),
-    chartTitle11: patch?.chartTitle11 ?? (base.number === 10 ? DEFAULT_CHART_TITLE_11 : base.chartTitle11),
+    chartTitle11: patch?.chartTitle11 ?? (base.number === 11 ? DEFAULT_CHART_TITLE_11 : base.chartTitle11),
     commitSummaryPrefix11:
       patch?.commitSummaryPrefix11 ??
-      (base.number === 10 ? DEFAULT_COMMIT_PREFIX_11 : base.commitSummaryPrefix11),
+      (base.number === 11 ? DEFAULT_COMMIT_PREFIX_11 : base.commitSummaryPrefix11),
     imageSlot:
       base.imageSlot ??
       (patch?.extraImageSlotEnabled && extraSlot ? extraSlot : undefined)
@@ -545,7 +545,7 @@ export function mergeSlideWithOverride(
       base.number === 10
     ) {
       merged.stepsCount = Math.max(1, merged.cards.length);
-    } else if (base.number === 11) {
+    } else if (base.number === 12) {
       merged.stepsCount = Math.max(5, merged.cards.length + 1 + 3);
     }
   }

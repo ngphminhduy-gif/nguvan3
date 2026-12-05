@@ -823,11 +823,11 @@ export const FullScreenEditorView: React.FC = () => {
         </div>
       </header>
 
-      {/* 3-REGION WORKSPACE: Left (11 thumbnails) | Center (Zoomed Slide) | Right (Thuộc tính) */}
+      {/* 3-REGION WORKSPACE: Left (slide thumbnails) | Center (Zoomed Slide) | Right (Thuộc tính) */}
       <div className="flex min-h-0 flex-1 overflow-hidden">
-        {/* LEFT: 11 Slide Thumbnails */}
+        {/* LEFT: Slide Thumbnails */}
         <aside
-          aria-label="Danh sách 11 slide"
+          aria-label={`Danh sách ${resolvedSlides.length} slide`}
           className="w-[172px] shrink-0 space-y-2 overflow-y-auto border-r border-[#C8963E]/35 bg-[#FBF8F1] p-2"
         >
           {resolvedSlides.map((s) => (
@@ -896,7 +896,7 @@ export const FullScreenEditorView: React.FC = () => {
               Bấm trực tiếp vào chữ để sửa · Kéo ✥ để dời &amp; kéo 4 góc để đổi cỡ (giữ Shift giữ tỉ lệ) · Tự lưu sau 800ms
             </span>
             <span className="shrink-0 pl-2 font-bold text-[#2F6F6B]">
-              Đang chiếu: Slide {live.slide}/11
+              Đang chiếu: Slide {live.slide}/{resolvedSlides.length}
             </span>
           </div>
         </main>
@@ -1390,7 +1390,7 @@ export const FullScreenEditorView: React.FC = () => {
               Khôi phục về bản gốc
             </h2>
             <p className="mt-2 text-sm text-[#1F1A17]/80">
-              Chọn khôi phục riêng Slide {currentDef.number} hoặc toàn bộ 11 slide về nội dung gốc (vẫn có thể Hoàn tác bằng Ctrl+Z).
+              Chọn khôi phục riêng Slide {currentDef.number} hoặc toàn bộ {resolvedSlides.length} slide về nội dung gốc (vẫn có thể Hoàn tác bằng Ctrl+Z).
             </p>
             <div className="mt-5 flex flex-wrap justify-end gap-2">
               <button
@@ -1417,7 +1417,7 @@ export const FullScreenEditorView: React.FC = () => {
                   onClick={handleResetAllSlides}
                   className="min-h-[44px] rounded-xl bg-[#B3261E] px-4 text-xs font-bold text-white"
                 >
-                  Khôi phục cả 11 slide
+                  Khôi phục cả {resolvedSlides.length} slide
                 </button>
               )}
             </div>

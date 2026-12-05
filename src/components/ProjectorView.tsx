@@ -1,7 +1,9 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { SlideCanvas } from './SlideCanvas';
 import { SpinningBronzeDrum } from './TrangVanMotifs';
 import { calculateStageScale } from '../utils/presentationHelpers';
+import { soundEngine } from '../utils/soundEngine';
+import { aggregateRound1, filterVisibleResponses } from '../utils/surveyLogic';
 import { DEFAULT_LIVE_STATE, surveyStore } from '../services/surveyStore';
 import type {
   ImageAssetRecord,
@@ -27,6 +29,10 @@ export const ProjectorView: React.FC = () => {
   const [stageScale, setStageScale] = useState(0.75);
   const wrapperRef = useRef<HTMLDivElement | null>(null);
 
+  const prevCountRef = useRef<number | null>(null);
+  const lastSoundTestAtRef = useRef<number | null>(null);
+  const lastEndChimeKeyRef = useRef<string | null>(null);
+
   // Read-only subscription to live/state, overrides, responses, and shared assets
   useEffect(() => {
     const unsub = surveyStore.subscribe((snap) => {
@@ -38,6 +44,95 @@ export const ProjectorView: React.FC = () => {
     });
     return unsub;
   }, []);
+
+  // Silent Web Audio unlock on any click or keypress (no visible audio UI on Projector)
+  useEffect(() => {
+    const tryUnlock = () => {
+      void soundEngine.unlock().then((ok) => {
+        if (ok) {
+          void surveyStore.reportProjectorAudioUnlocked(true);
+        }
+      });
+    };
+
+    if (soundEngine.isUnlocked()) {
+      void surveyStore.reportProjectorAudioUnlocked(true);
+    }
+
+    window.addEventListener('pointerdown', tryUnlock, { passive: true });
+    window.addEventListener('keydown', tryUnlock, { passive: true });
+    return () => {
+      window.removeEventListener('pointerdown', tryUnlock);
+      window.removeEventListener('keydown', tryUnlock);
+    };
+  }, []);
+
+  const currentParticipantCount = useMemo(() => {
+    const visible = filterVisibleResponses(
+      responses,
+      1,
+      live.rehearsalMode,
+      live.round1ClearedAt
+    );
+    return aggregateRound1(visible).totalResponses;
+  }, [responses, live.rehearsalMode, live.round1ClearedAt]);
+
+  const isSoundSuppressed =
+    live.soundEnabled === false ||
+    (live.rehearsalMode && live.muteInRehearsal !== false);
+
+  // Gentle "ting" when participant count increases (+ milestone chime on multiples of 10)
+  useEffect(() => {
+    if (!hasLiveData) return;
+    if (prevCountRef.current === null) {
+      prevCountRef.current = currentParticipantCount;
+      return;
+    }
+    const prev = prevCountRef.current;
+    prevCountRef.current = currentParticipantCount;
+
+    if (currentParticipantCount > prev && !isSoundSuppressed) {
+      const crossedMilestone =
+        Math.floor(currentParticipantCount / 10) > Math.floor(prev / 10);
+      soundEngine.playJoinTing(
+        currentParticipantCount,
+        live.soundVolume ?? 70,
+        crossedMilestone
+      );
+    }
+  }, [currentParticipantCount, hasLiveData, isSoundSuppressed, live.soundVolume]);
+
+  // "Thử âm thanh" trigger from Console
+  useEffect(() => {
+    if (!hasLiveData) return;
+    const testAt = live.soundTestAt ?? 0;
+    if (lastSoundTestAtRef.current === null) {
+      lastSoundTestAtRef.current = testAt;
+      return;
+    }
+    if (testAt > lastSoundTestAtRef.current) {
+      lastSoundTestAtRef.current = testAt;
+      soundEngine.playTestChime(live.soundVolume ?? 70);
+    }
+  }, [hasLiveData, live.soundTestAt, live.soundVolume]);
+
+  // Gentle closing chime when countdown expires
+  useEffect(() => {
+    if (!hasLiveData || isSoundSuppressed) return;
+    if (live.surveyStatus === 'running' && typeof live.closesAtMs === 'number') {
+      const closesAt = live.closesAtMs;
+      const delay = Math.max(0, closesAt - surveyStore.getServerNowMs());
+      const key = String(closesAt);
+      const timer = window.setTimeout(() => {
+        if (lastEndChimeKeyRef.current !== key) {
+          lastEndChimeKeyRef.current = key;
+          soundEngine.playSurveyEndChime(live.soundVolume ?? 70);
+        }
+      }, delay);
+      return () => window.clearTimeout(timer);
+    }
+    return undefined;
+  }, [hasLiveData, isSoundSuppressed, live.surveyStatus, live.closesAtMs, live.soundVolume]);
 
   // Broadcast lightweight presence heartbeat so Console knows projector is connected
   useEffect(() => {
@@ -151,6 +246,9 @@ export const ProjectorView: React.FC = () => {
 
   const handleEnableFullscreen = async () => {
     setShowFsPrompt(false);
+    void soundEngine.unlock().then((ok) => {
+      if (ok) void surveyStore.reportProjectorAudioUnlocked(true);
+    });
     try {
       if (!document.fullscreenElement) {
         await document.documentElement.requestFullscreen();

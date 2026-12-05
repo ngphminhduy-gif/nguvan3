@@ -445,6 +445,8 @@ export function getDecorUrlsForSlide(slideNumber: number): string[] {
     case 10:
       return [DECOR_FILES.mau2DaiDuoi.src];
     case 11:
+      return [DECOR_FILES.dongSon4.src];
+    case 12:
       return [DECOR_FILES.trongDongVang.src, DECOR_FILES.mau2DaiDuoi.src];
     default:
       return [];

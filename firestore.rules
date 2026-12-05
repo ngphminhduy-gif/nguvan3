@@ -27,6 +27,8 @@ service cloud.firestore {
       return data.keys().hasAll(['slide', 'blackout', 'round1Open', 'round2Open', 'groupName', 'classSize', 'publicUrl', 'updatedAt'])
         && data.keys().hasOnly([
           'slide', 'step', 'highlight', 'blackout', 'round1Open', 'round2Open',
+          'surveyStatus', 'closesAt', 'pausedRemainingMs',
+          'soundEnabled', 'soundVolume', 'soundTestAt', 'muteInRehearsal',
           'groupName', 'classSize', 'publicUrl', 'rehearsalMode',
           'round1ClearedAt', 'round2ClearedAt',
           'laserActive', 'laserX', 'laserY', 'updatedAt'
@@ -37,6 +39,13 @@ service cloud.firestore {
         && data.blackout is bool
         && data.round1Open is bool
         && data.round2Open is bool
+        && (!('surveyStatus' in data) || data.surveyStatus in ['idle', 'running', 'paused', 'closed'])
+        && (!('closesAt' in data) || data.closesAt is timestamp)
+        && (!('pausedRemainingMs' in data) || (data.pausedRemainingMs is number && data.pausedRemainingMs >= 0 && data.pausedRemainingMs <= 3600000))
+        && (!('soundEnabled' in data) || data.soundEnabled is bool)
+        && (!('soundVolume' in data) || (data.soundVolume is number && data.soundVolume >= 0 && data.soundVolume <= 100))
+        && (!('soundTestAt' in data) || (data.soundTestAt is number && data.soundTestAt >= 0))
+        && (!('muteInRehearsal' in data) || data.muteInRehearsal is bool)
         && data.groupName is string && data.groupName.size() <= 120
         && data.classSize is number && data.classSize >= 1 && data.classSize <= 500
         && data.publicUrl is string && data.publicUrl.size() <= 500
@@ -55,6 +64,19 @@ service cloud.firestore {
         && data.slidesJson is string && data.slidesJson.size() <= 300000
         && (!('groupName' in data) || (data.groupName is string && data.groupName.size() <= 80))
         && data.updatedAt == request.time;
+    }
+
+    function isValidProjectorPresence(data) {
+      return data.keys().hasAll(['audioUnlocked', 'updatedAt'])
+        && data.keys().hasOnly(['audioUnlocked', 'updatedAt'])
+        && data.audioUnlocked is bool
+        && data.updatedAt == request.time;
+    }
+
+    function isValidTimeSync(data) {
+      return data.keys().hasAll(['ts'])
+        && data.keys().hasOnly(['ts'])
+        && data.ts == request.time;
     }
 
     function isAllowedAssetSlot(slotId) {
@@ -135,15 +157,34 @@ service cloud.firestore {
         && isValidAnswers(data.round, data.answers);
     }
 
-    // Live presentation state (live/state) & slide overrides (live/overrides)
+    // Enforce open status & 15-second grace window after closesAt (early close clears closesAt -> blocked immediately)
+    function isSurveyAcceptingWrites() {
+      let livePath = /databases/$(database)/documents/live/state;
+      let hasState = exists(livePath);
+      let st = get(livePath).data;
+      let hasClosesAt = hasState && ('closesAt' in st) && (st.closesAt is timestamp);
+      let withinDeadline = !hasClosesAt || request.time <= st.closesAt + duration.value(15, 's');
+      let inGraceAfterClose = hasClosesAt
+        && ('surveyStatus' in st)
+        && st.surveyStatus == 'closed'
+        && request.time <= st.closesAt + duration.value(15, 's');
+      return hasState && (
+        (st.round1Open == true && withinDeadline)
+        || (incoming().round == 2 && st.round2Open == true && withinDeadline)
+        || inGraceAfterClose
+      );
+    }
+
+    // Live presentation state (live/state), slide overrides (live/overrides), & projector presence (live/projector)
     match /live/{liveId} {
-      allow get: if isValidId(liveId) && (liveId == 'state' || liveId == 'overrides');
+      allow get: if isValidId(liveId) && (liveId == 'state' || liveId == 'overrides' || liveId == 'projector');
       allow list: if false;
       allow create: if isSignedIn()
         && isValidId(liveId)
         && (
           (liveId == 'state' && isValidLiveState(incoming()))
           || (liveId == 'overrides' && isValidLiveOverrides(incoming()))
+          || (liveId == 'projector' && isValidProjectorPresence(incoming()))
         );
       allow update: if isSignedIn()
         && isValidId(liveId)
@@ -153,6 +194,8 @@ service cloud.firestore {
             && isValidLiveState(incoming())
             && incoming().diff(existing()).affectedKeys().hasOnly([
               'slide', 'step', 'highlight', 'blackout', 'round1Open', 'round2Open',
+              'surveyStatus', 'closesAt', 'pausedRemainingMs',
+              'soundEnabled', 'soundVolume', 'soundTestAt', 'muteInRehearsal',
               'groupName', 'classSize', 'publicUrl', 'rehearsalMode',
               'round1ClearedAt', 'round2ClearedAt',
               'laserActive', 'laserX', 'laserY', 'updatedAt'
@@ -163,7 +206,28 @@ service cloud.firestore {
             && isValidLiveOverrides(incoming())
             && incoming().diff(existing()).affectedKeys().hasOnly(['slidesJson', 'groupName', 'updatedAt'])
           )
+          || (
+            liveId == 'projector'
+            && isValidProjectorPresence(incoming())
+            && incoming().diff(existing()).affectedKeys().hasOnly(['audioUnlocked', 'updatedAt'])
+          )
         );
+      allow delete: if false;
+    }
+
+    // Per-device server timestamp probe (timeSync/{uid})
+    match /timeSync/{uid} {
+      allow get: if isSignedIn() && isValidId(uid) && request.auth.uid == uid;
+      allow list: if false;
+      allow create: if isSignedIn()
+        && isValidId(uid)
+        && request.auth.uid == uid
+        && isValidTimeSync(incoming());
+      allow update: if isSignedIn()
+        && isValidId(uid)
+        && request.auth.uid == uid
+        && isValidTimeSync(incoming())
+        && incoming().diff(existing()).affectedKeys().hasOnly(['ts']);
       allow delete: if false;
     }
 
@@ -215,6 +279,7 @@ service cloud.firestore {
           (
             responseId == (string(incoming().round) + '_' + request.auth.uid)
             && isValidRealResponse(incoming())
+            && isSurveyAcceptingWrites()
           )
           || (
             responseId.matches('^fake_[12]_[a-zA-Z0-9_\\-]+$')

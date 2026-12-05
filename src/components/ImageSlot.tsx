@@ -17,6 +17,9 @@ export interface BookPhotoFrameProps {
   hint?: string;
   frameLabel?: string;
   mediaKind?: ImageMediaKind;
+  badgeText?: string;
+  badgeTone?: 'jade' | 'crimson' | 'gold';
+  variant?: 'book' | 'clean';
   tiltDeg?: number;
   className?: string;
   editMode?: boolean;
@@ -65,6 +68,9 @@ export const BookPhotoFrame: React.FC<BookPhotoFrameProps> = ({
   hint,
   frameLabel,
   mediaKind = 'minh-hoa',
+  badgeText,
+  badgeTone = 'jade',
+  variant = 'book',
   tiltDeg = 1.5,
   className = '',
   editMode = false,
@@ -249,9 +255,29 @@ export const BookPhotoFrame: React.FC<BookPhotoFrameProps> = ({
   }
 
   const transform = editMode ? localTransform : sanitizeImageTransform(asset?.transform);
-  const radiusClass = getRadiusClass(transform.radius);
+  const isClean = variant === 'clean';
+  const radiusClass = isClean
+    ? transform.radius === 'full'
+      ? 'rounded-full'
+      : transform.radius === 'none'
+        ? 'rounded-none'
+        : 'rounded-none'
+    : getRadiusClass(transform.radius);
   const outerRadiusClass =
-    transform.radius === 'full' ? 'rounded-full' : transform.radius === 'none' ? 'rounded-none' : 'rounded-3xl';
+    transform.radius === 'full'
+      ? 'rounded-full'
+      : transform.radius === 'none'
+        ? 'rounded-none'
+        : 'rounded-[24px]';
+  const resolvedTilt = isClean ? 0 : tiltDeg;
+  const resolvedBadgeLabel =
+    badgeText ?? (mediaKind === 'minh-chung' ? 'Minh chứng' : undefined);
+  const badgeToneClass =
+    badgeTone === 'crimson'
+      ? 'bg-[#B3261E]/92 text-[#F6EEDC]'
+      : badgeTone === 'gold'
+        ? 'bg-[#855814]/92 text-[#F6EEDC]'
+        : 'bg-[#2F6F6B]/92 text-[#F6EEDC]';
 
   // Full-bleed blurred backdrop mode (Mẫu 1: Ảnh nền mờ)
   if (bgMode) {
@@ -357,14 +383,14 @@ export const BookPhotoFrame: React.FC<BookPhotoFrameProps> = ({
           e.stopPropagation();
           if (slotId) onSelectSlot?.(slotId);
         }}
-        className={`relative flex flex-col items-center justify-center border-4 border-dashed transition-colors ${outerRadiusClass} ${
+        className={`relative flex flex-col items-center justify-center border-2 border-dashed transition-colors ${outerRadiusClass} ${
           isDragOver
             ? 'border-[#2F6F6B] bg-[#2F6F6B]/15'
             : selected
               ? 'border-[#B3261E] bg-[#FBF8F1]'
-              : 'border-[#C8963E]/75 bg-[#FBF8F1]/90 hover:border-[#2F6F6B]'
+              : 'border-[#C8963E]/85 bg-[#FBF8F1]/90 hover:border-[#2F6F6B]'
         } ${compact ? 'px-3 py-2 text-center' : 'p-6 text-center'} ${className}`}
-        style={{ transform: `rotate(${tiltDeg}deg)` }}
+        style={resolvedTilt !== 0 ? { transform: `rotate(${resolvedTilt}deg)` } : undefined}
       >
         <input
           ref={fileInputRef}
@@ -453,14 +479,24 @@ export const BookPhotoFrame: React.FC<BookPhotoFrameProps> = ({
       }}
       onDragLeave={() => setIsDragOver(false)}
       onDrop={handleDrop}
-      className={`relative flex flex-col border-[6px] border-[#FBF8F1] bg-[#FBF8F1] shadow-[0_14px_34px_rgba(31,26,23,0.16)] ${outerRadiusClass} ${
+      className={`relative flex flex-col overflow-hidden ${outerRadiusClass} ${
+        isClean
+          ? 'border border-[#C8963E] bg-[#FBF8F1] shadow-[0_12px_30px_rgba(31,26,23,0.12)]'
+          : 'border-[6px] border-[#FBF8F1] bg-[#FBF8F1] shadow-[0_14px_34px_rgba(31,26,23,0.16)] ring-1 ring-[#C8963E]/65'
+      } ${
         editMode && selected
           ? 'z-40 ring-4 ring-[#B3261E]'
           : editMode && isDragOver
             ? 'z-40 ring-4 ring-[#2F6F6B]'
-            : 'ring-1 ring-[#C8963E]/65'
+            : ''
       } ${className}`}
-      style={{ transform: `rotate(${editMode && selected ? 0 : tiltDeg}deg)` }}
+      style={
+        editMode && selected
+          ? undefined
+          : resolvedTilt !== 0
+            ? { transform: `rotate(${resolvedTilt}deg)` }
+            : undefined
+      }
     >
       {editMode && (
         <input
@@ -555,9 +591,11 @@ export const BookPhotoFrame: React.FC<BookPhotoFrameProps> = ({
           }}
         />
 
-        {mediaKind === 'minh-chung' && !editMode && (
-          <span className="pointer-events-none absolute top-3 left-3 rounded-lg bg-[#2F6F6B]/92 px-3 py-1 text-[22px] font-extrabold text-[#F6EEDC] shadow-xs">
-            Minh chứng
+        {resolvedBadgeLabel && !editMode && (
+          <span
+            className={`pointer-events-none absolute top-3 left-3 rounded-lg px-3 py-1 text-[22px] font-extrabold shadow-xs ${badgeToneClass}`}
+          >
+            {resolvedBadgeLabel}
           </span>
         )}
 
@@ -612,8 +650,12 @@ export const BookPhotoFrame: React.FC<BookPhotoFrameProps> = ({
         ) : (
           asset!.caption.trim() && (
             <figcaption
-              className={`mt-2 shrink-0 px-2 text-right text-[24px] leading-snug italic ${
-                captionDark ? 'text-[#F6EEDC]/90' : 'text-[#1F1A17]/85'
+              className={`shrink-0 leading-snug italic ${
+                isClean
+                  ? 'border-t border-[#C8963E]/30 bg-[#FBF8F1]/96 px-4 py-1.5 text-right text-[22px] text-[#1F1A17]/88'
+                  : `mt-2 px-2 text-right text-[24px] ${
+                      captionDark ? 'text-[#F6EEDC]/90' : 'text-[#1F1A17]/85'
+                    }`
               }`}
             >
               {asset!.caption.trim()}

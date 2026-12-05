@@ -4,6 +4,7 @@ import {
   deleteDoc,
   doc,
   getDoc,
+  getDocFromServer,
   onSnapshot,
   query,
   serverTimestamp,
@@ -35,7 +36,8 @@ import type {
   Round1Answers,
   Round2Answers,
   SharedAssetSlotId,
-  SurveyResponseDoc
+  SurveyResponseDoc,
+  SurveyTimerStatus
 } from '../types/survey';
 import {
   EMPTY_OVERRIDES,
@@ -50,6 +52,7 @@ const LOCAL_OVERRIDES_KEY = 'nv12_slide_overrides_v1';
 const LOCAL_OVERRIDES_PENDING_KEY = 'nv12_overrides_pending_v1';
 const LOCAL_RESPONSES_KEY = 'nv12_local_responses_v2';
 const LOCAL_UID_KEY = 'nv12_anon_device_uid_v2';
+const LOCAL_PROJECTOR_AUDIO_KEY = 'nv12_projector_audio_unlocked_v1';
 const SUBMITTED_PREFIX = 'nv12_submitted_round_';
 const CHANNEL_NAME = 'nv12_live_sync_channel_v2';
 
@@ -62,6 +65,13 @@ export const DEFAULT_LIVE_STATE: LivePresentationState = {
   blackout: false,
   round1Open: false,
   round2Open: false,
+  surveyStatus: 'idle',
+  closesAtMs: null,
+  pausedRemainingMs: null,
+  soundEnabled: true,
+  soundVolume: 70,
+  soundTestAt: 0,
+  muteInRehearsal: true,
   groupName: 'Nhóm … · Lớp …',
   classSize: 40,
   publicUrl: '',
@@ -78,6 +88,8 @@ export interface SurveyStoreSnapshot {
   authErrorCode: string | null;
   warningMessage: string | null;
   hasLiveData: boolean;
+  serverOffsetMs: number;
+  projectorAudioUnlocked: boolean;
   live: LivePresentationState;
   overrides: PresentationOverrides;
   overridesSaveStatus: OverridesSaveStatus;
@@ -117,11 +129,19 @@ function getOrCreateLocalUid(): string {
   return generated;
 }
 
+function normalizeSurveyStatus(raw: unknown, round1Open: boolean): SurveyTimerStatus {
+  if (raw === 'idle' || raw === 'running' || raw === 'paused' || raw === 'closed') {
+    return raw;
+  }
+  return round1Open ? 'running' : 'idle';
+}
+
 function readLocalLiveState(): { hasSaved: boolean; state: LivePresentationState } {
   const raw = safeStorageGet(LOCAL_LIVE_KEY);
   if (!raw) return { hasSaved: false, state: { ...DEFAULT_LIVE_STATE } };
   try {
     const parsed = JSON.parse(raw) as Partial<LivePresentationState>;
+    const round1Open = Boolean(parsed.round1Open);
     return {
       hasSaved: true,
       state: {
@@ -129,8 +149,18 @@ function readLocalLiveState(): { hasSaved: boolean; state: LivePresentationState
         step: typeof parsed.step === 'number' ? Math.max(0, Math.min(10, parsed.step)) : 0,
         highlight: typeof parsed.highlight === 'number' ? Math.max(0, Math.min(5, parsed.highlight)) : 0,
         blackout: Boolean(parsed.blackout),
-        round1Open: Boolean(parsed.round1Open),
+        round1Open,
         round2Open: Boolean(parsed.round2Open),
+        surveyStatus: normalizeSurveyStatus(parsed.surveyStatus, round1Open),
+        closesAtMs: typeof parsed.closesAtMs === 'number' ? parsed.closesAtMs : null,
+        pausedRemainingMs: typeof parsed.pausedRemainingMs === 'number' ? parsed.pausedRemainingMs : null,
+        soundEnabled: typeof parsed.soundEnabled === 'boolean' ? parsed.soundEnabled : true,
+        soundVolume:
+          typeof parsed.soundVolume === 'number'
+            ? Math.max(0, Math.min(100, parsed.soundVolume))
+            : 70,
+        soundTestAt: typeof parsed.soundTestAt === 'number' ? parsed.soundTestAt : 0,
+        muteInRehearsal: typeof parsed.muteInRehearsal === 'boolean' ? parsed.muteInRehearsal : true,
         groupName: typeof parsed.groupName === 'string' ? parsed.groupName : DEFAULT_LIVE_STATE.groupName,
         classSize: typeof parsed.classSize === 'number' && parsed.classSize > 0 ? parsed.classSize : 40,
         publicUrl: typeof parsed.publicUrl === 'string' ? parsed.publicUrl : '',
@@ -212,6 +242,7 @@ class LivePresentationStore {
   private unsubOverrides: Unsubscribe | null = null;
   private unsubResponses: Unsubscribe | null = null;
   private unsubAssets: Unsubscribe | null = null;
+  private unsubProjector: Unsubscribe | null = null;
   private unsubAuth: Unsubscribe | null = null;
   private pendingLiveSync = false;
   private activeLiveWrites = 0;
@@ -227,12 +258,18 @@ class LivePresentationStore {
         ? null
         : 'Chưa cấu hình Firebase. Đang đồng bộ qua bộ nhớ trình duyệt (BroadcastChannel).',
       hasLiveData: localLive.hasSaved,
+      serverOffsetMs: 0,
+      projectorAudioUnlocked: safeStorageGet(LOCAL_PROJECTOR_AUDIO_KEY) === '1',
       live: localLive.state,
       overrides: readLocalOverrides(),
       overridesSaveStatus: 'idle',
       responses: readLocalResponses(),
       assets: {}
     };
+  }
+
+  public getServerNowMs(): number {
+    return Date.now() + this.state.serverOffsetMs;
   }
 
   private isReadOnlyRoute(): boolean {
@@ -250,7 +287,9 @@ class LivePresentationStore {
     this.listeners.forEach((cb) => cb(snapshot));
   }
 
-  private broadcast(payload: { type: 'live' | 'overrides' | 'responses' | 'assets' }): void {
+  private broadcast(payload: {
+    type: 'live' | 'overrides' | 'responses' | 'assets' | 'projector-audio';
+  }): void {
     try {
       this.channel?.postMessage(payload);
     } catch {
@@ -263,10 +302,12 @@ class LivePresentationStore {
     this.unsubOverrides?.();
     this.unsubResponses?.();
     this.unsubAssets?.();
+    this.unsubProjector?.();
     this.unsubLive = null;
     this.unsubOverrides = null;
     this.unsubResponses = null;
     this.unsubAssets = null;
+    this.unsubProjector = null;
 
     const readOnly = this.isReadOnlyRoute();
     const localLive = readOnly ? { hasSaved: false, state: { ...DEFAULT_LIVE_STATE } } : readLocalLiveState();
@@ -327,6 +368,12 @@ class LivePresentationStore {
             this.state = { ...this.state, assets: cached };
             this.emit();
           });
+        } else if (msgType === 'projector-audio') {
+          this.state = {
+            ...this.state,
+            projectorAudioUnlocked: safeStorageGet(LOCAL_PROJECTOR_AUDIO_KEY) === '1'
+          };
+          this.emit();
         }
       };
     }
@@ -351,6 +398,12 @@ class LivePresentationStore {
           this.state = {
             ...this.state,
             responses: readLocalResponses()
+          };
+          this.emit();
+        } else if (e.key === LOCAL_PROJECTOR_AUDIO_KEY) {
+          this.state = {
+            ...this.state,
+            projectorAudioUnlocked: e.newValue === '1'
           };
           this.emit();
         }
@@ -420,8 +473,58 @@ class LivePresentationStore {
         warningMessage: null
       };
       this.emit();
+      void this.syncServerClock(user.uid);
       this.attachFirestoreListeners();
     });
+  }
+
+  private async syncServerClock(uid: string): Promise<void> {
+    if (!db || this.isReadOnlyRoute()) return;
+    try {
+      const ref = doc(db, 'timeSync', uid);
+      const t0 = Date.now();
+      await setDoc(ref, { ts: serverTimestamp() });
+      const t1 = Date.now();
+      const snap = await getDocFromServer(ref);
+      const data = snap.data();
+      const tsRaw = data?.ts;
+      const serverMs =
+        tsRaw instanceof Timestamp
+          ? tsRaw.toMillis()
+          : tsRaw && typeof tsRaw.toMillis === 'function'
+            ? tsRaw.toMillis()
+            : null;
+      if (typeof serverMs === 'number' && t1 - t0 < 4000) {
+        const midClient = (t0 + t1) / 2;
+        this.state = {
+          ...this.state,
+          serverOffsetMs: Math.round(serverMs - midClient)
+        };
+        this.emit();
+      }
+    } catch {
+      // ignore if offline or rules disallow timeSync; falls back to client clock (0ms offset)
+    }
+  }
+
+  public async reportProjectorAudioUnlocked(unlocked: boolean): Promise<void> {
+    if (this.isReadOnlyRoute()) return;
+    safeStorageSet(LOCAL_PROJECTOR_AUDIO_KEY, unlocked ? '1' : '0');
+    if (this.state.projectorAudioUnlocked !== unlocked) {
+      this.state = { ...this.state, projectorAudioUnlocked: unlocked };
+      this.emit();
+    }
+    this.broadcast({ type: 'projector-audio' });
+    if (this.state.mode === 'firebase' && db) {
+      try {
+        await setDoc(doc(db, 'live', 'projector'), {
+          audioUnlocked: unlocked,
+          updatedAt: serverTimestamp()
+        });
+      } catch {
+        // non-fatal
+      }
+    }
   }
 
   private attachFirestoreListeners(): void {
@@ -431,6 +534,7 @@ class LivePresentationStore {
     this.unsubOverrides?.();
     this.unsubResponses?.();
     this.unsubAssets?.();
+    this.unsubProjector?.();
 
     // Flush pending offline overrides if any (never from read-only #/xem route)
     if (!this.isReadOnlyRoute() && safeStorageGet(LOCAL_OVERRIDES_PENDING_KEY) === '1') {
@@ -473,13 +577,35 @@ class LivePresentationStore {
             return;
           }
 
+          const closesAtRaw = d.closesAt;
+          const closesAtMs =
+            closesAtRaw instanceof Timestamp
+              ? closesAtRaw.toMillis()
+              : closesAtRaw && typeof closesAtRaw.toMillis === 'function'
+                ? closesAtRaw.toMillis()
+                : typeof d.closesAtMs === 'number'
+                  ? d.closesAtMs
+                  : null;
+          const round1Open = Boolean(d.round1Open);
+
           const nextLive: LivePresentationState = {
             slide: typeof d.slide === 'number' ? Math.max(1, Math.min(SLIDES.length, d.slide)) : 1,
             step: typeof d.step === 'number' ? Math.max(0, Math.min(10, d.step)) : 0,
             highlight: typeof d.highlight === 'number' ? Math.max(0, Math.min(5, d.highlight)) : 0,
             blackout: Boolean(d.blackout),
-            round1Open: Boolean(d.round1Open),
+            round1Open,
             round2Open: Boolean(d.round2Open),
+            surveyStatus: normalizeSurveyStatus(d.surveyStatus, round1Open),
+            closesAtMs,
+            pausedRemainingMs:
+              typeof d.pausedRemainingMs === 'number' ? Math.max(0, d.pausedRemainingMs) : null,
+            soundEnabled: typeof d.soundEnabled === 'boolean' ? d.soundEnabled : true,
+            soundVolume:
+              typeof d.soundVolume === 'number'
+                ? Math.max(0, Math.min(100, d.soundVolume))
+                : 70,
+            soundTestAt: typeof d.soundTestAt === 'number' ? d.soundTestAt : 0,
+            muteInRehearsal: typeof d.muteInRehearsal === 'boolean' ? d.muteInRehearsal : true,
             groupName: typeof d.groupName === 'string' ? d.groupName : DEFAULT_LIVE_STATE.groupName,
             classSize: typeof d.classSize === 'number' ? d.classSize : 40,
             publicUrl: typeof d.publicUrl === 'string' ? d.publicUrl : '',
@@ -508,6 +634,24 @@ class LivePresentationStore {
             'Kết nối live/state Firebase gặp sự cố. Đã chuyển sang BroadcastChannel dự phòng.',
             extractAuthErrorCode(error)
           );
+        }
+      );
+
+      // 1a. live/projector (projector audio unlock indicator)
+      this.unsubProjector = onSnapshot(
+        doc(db, 'live', 'projector'),
+        (snap) => {
+          if (!snap.exists()) return;
+          const d = snap.data();
+          const audioUnlocked = Boolean(d.audioUnlocked);
+          safeStorageSet(LOCAL_PROJECTOR_AUDIO_KEY, audioUnlocked ? '1' : '0');
+          if (this.state.projectorAudioUnlocked !== audioUnlocked) {
+            this.state = { ...this.state, projectorAudioUnlocked: audioUnlocked };
+            this.emit();
+          }
+        },
+        () => {
+          // non-fatal
         }
       );
     }
@@ -664,6 +808,7 @@ class LivePresentationStore {
       return;
     }
 
+    const effectiveStatus = normalizeSurveyStatus(nextLive.surveyStatus, Boolean(nextLive.round1Open));
     const payload: Record<string, unknown> = {
       slide: Math.max(1, Math.min(SLIDES.length, Math.round(nextLive.slide))),
       step: Math.max(0, Math.min(10, Math.round(nextLive.step))),
@@ -671,6 +816,10 @@ class LivePresentationStore {
       blackout: Boolean(nextLive.blackout),
       round1Open: Boolean(nextLive.round1Open),
       round2Open: Boolean(nextLive.round2Open),
+      surveyStatus: effectiveStatus,
+      soundEnabled: nextLive.soundEnabled !== false,
+      soundVolume: Math.max(0, Math.min(100, Math.round(nextLive.soundVolume ?? 70))),
+      muteInRehearsal: nextLive.muteInRehearsal !== false,
       groupName: nextLive.groupName.slice(0, 120),
       classSize: Math.max(1, Math.min(500, Math.round(nextLive.classSize))),
       publicUrl: nextLive.publicUrl.slice(0, 500),
@@ -680,6 +829,15 @@ class LivePresentationStore {
       laserY: Math.max(0, Math.min(1, Number(nextLive.laserY ?? 0.5))),
       updatedAt: serverTimestamp()
     };
+    if (typeof nextLive.closesAtMs === 'number' && Number.isFinite(nextLive.closesAtMs)) {
+      payload.closesAt = Timestamp.fromMillis(Math.round(nextLive.closesAtMs));
+    }
+    if (typeof nextLive.pausedRemainingMs === 'number' && Number.isFinite(nextLive.pausedRemainingMs)) {
+      payload.pausedRemainingMs = Math.max(0, Math.round(nextLive.pausedRemainingMs));
+    }
+    if (typeof nextLive.soundTestAt === 'number' && nextLive.soundTestAt > 0) {
+      payload.soundTestAt = Math.round(nextLive.soundTestAt);
+    }
     if (typeof nextLive.round1ClearedAt === 'number') {
       payload.round1ClearedAt = nextLive.round1ClearedAt;
     }
@@ -998,7 +1156,7 @@ class LivePresentationStore {
     if (this.isReadOnlyRoute()) return;
     await this.clearFakeResponses(round);
 
-    const now = Date.now();
+    const now = this.getServerNowMs();
     if (this.state.mode !== 'firebase' || !db) {
       const remaining = readLocalResponses().filter((r) => r.round !== round);
       writeLocalResponses(remaining);
@@ -1010,6 +1168,24 @@ class LivePresentationStore {
     await this.updateLiveState(
       round === 1 ? { round1ClearedAt: now } : { round2ClearedAt: now }
     );
+  }
+
+  public async clearAllSurveyResults(): Promise<void> {
+    if (this.isReadOnlyRoute()) return;
+    await this.clearFakeResponses();
+
+    const now = this.getServerNowMs();
+    if (this.state.mode !== 'firebase' || !db) {
+      writeLocalResponses([]);
+      this.state = { ...this.state, responses: [] };
+      clearLocalSubmittedFlags();
+      this.broadcast({ type: 'responses' });
+    }
+
+    await this.updateLiveState({
+      round1ClearedAt: now,
+      round2ClearedAt: now
+    });
   }
 }
 

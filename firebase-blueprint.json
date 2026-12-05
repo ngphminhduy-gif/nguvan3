@@ -29,6 +29,36 @@
           "type": "boolean",
           "description": "Whether Round 2 QR survey is accepting submissions."
         },
+        "surveyStatus": {
+          "type": "string",
+          "enum": ["idle", "running", "paused", "closed"],
+          "description": "Countdown state for the unified QR survey timer."
+        },
+        "closesAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the 02:30 survey countdown reaches zero."
+        },
+        "pausedRemainingMs": {
+          "type": "number",
+          "description": "Remaining countdown milliseconds stored while timer is paused."
+        },
+        "soundEnabled": {
+          "type": "boolean",
+          "description": "Whether Web Audio chimes on the projector screen are enabled."
+        },
+        "soundVolume": {
+          "type": "number",
+          "description": "Projector chime volume from 0 to 100."
+        },
+        "soundTestAt": {
+          "type": "number",
+          "description": "Epoch ms trigger used by Console to test projector audio."
+        },
+        "muteInRehearsal": {
+          "type": "boolean",
+          "description": "Whether projector audio chimes are muted during rehearsal mode."
+        },
         "groupName": {
           "type": "string",
           "maxLength": 120,
@@ -98,6 +128,36 @@
       },
       "required": ["slidesJson", "updatedAt"]
     },
+    "ProjectorPresence": {
+      "title": "ProjectorPresence",
+      "description": "Projector audio unlock indicator stored at live/projector.",
+      "type": "object",
+      "properties": {
+        "audioUnlocked": {
+          "type": "boolean",
+          "description": "Whether Web Audio API has been unlocked by a gesture on the projector view."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of latest audio unlock update."
+        }
+      },
+      "required": ["audioUnlocked", "updatedAt"]
+    },
+    "TimeSync": {
+      "title": "TimeSync",
+      "description": "Server timestamp echo document at timeSync/{uid} for computing client-server clock offset.",
+      "type": "object",
+      "properties": {
+        "ts": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Firestore server timestamp written and read back by the device."
+        }
+      },
+      "required": ["ts"]
+    },
     "SharedAsset": {
       "title": "SharedAsset",
       "description": "Compressed JPEG/WebP data URL, transform metadata, and source caption shared across projector and presenter screens.",
@@ -159,7 +219,11 @@
   "firestore": {
     "/live/{liveId}": {
       "schema": { "$ref": "#/entities/LiveState" },
-      "description": "Realtime presentation control document (live/state) and slide overrides (live/overrides)."
+      "description": "Realtime presentation control document (live/state), slide overrides (live/overrides), and projector audio status (live/projector)."
+    },
+    "/timeSync/{uid}": {
+      "schema": { "$ref": "#/entities/TimeSync" },
+      "description": "Per-client server timestamp probe used to synchronize the 02:30 survey countdown clock."
     },
     "/assets/{slotId}": {
       "schema": { "$ref": "#/entities/SharedAsset" },

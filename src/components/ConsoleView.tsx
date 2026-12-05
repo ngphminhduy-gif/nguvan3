@@ -190,6 +190,7 @@ export const ConsoleView: React.FC<{ autoRehearsal?: boolean }> = ({
   const [responses, setResponses] = useState<SurveyResponseDoc[]>([]);
   const [assets, setAssets] = useState<Partial<Record<SharedAssetSlotId, ImageAssetRecord>>>({});
   const [activeOverrides, setActiveOverrides] = useState<PresentationOverrides>(EMPTY_OVERRIDES);
+  const [projectorAudioUnlocked, setProjectorAudioUnlocked] = useState<boolean>(false);
 
   // Projector presence status
   const [projectorLastSeen, setProjectorLastSeen] = useState<number | null>(() => {
@@ -242,6 +243,7 @@ export const ConsoleView: React.FC<{ autoRehearsal?: boolean }> = ({
       setResponses(snap.responses);
       setAssets(snap.assets);
       setActiveOverrides(snap.overrides);
+      setProjectorAudioUnlocked(snap.projectorAudioUnlocked);
     });
     return unsub;
   }, []);
@@ -347,14 +349,39 @@ export const ConsoleView: React.FC<{ autoRehearsal?: boolean }> = ({
     void surveyStore.updateLiveState(patch);
   }, []);
 
+  // Automatically close survey when 2:30 server countdown reaches 0 (preserving closesAtMs for +15s phone grace)
+  useEffect(() => {
+    if (!unlocked) return;
+    if (displayLive.surveyStatus !== 'running' || typeof displayLive.closesAtMs !== 'number') {
+      return;
+    }
+    const delayMs = Math.max(0, displayLive.closesAtMs - surveyStore.getServerNowMs());
+    const id = window.setTimeout(() => {
+      applyOptimisticPatch({
+        round1Open: false,
+        surveyStatus: 'closed',
+        pausedRemainingMs: null
+      });
+    }, delayMs + 50);
+    return () => window.clearTimeout(id);
+  }, [unlocked, displayLive.surveyStatus, displayLive.closesAtMs, applyOptimisticPatch]);
+
   const applySlideAndStep = useCallback(
     (nextSlide: number, nextStep: number) => {
       const current = liveRef.current;
       const slideChanged = nextSlide !== current.slide;
-      const transitionPatch = getAutoSurveyTransition(current.slide, nextSlide, {
-        round1Open: current.round1Open,
-        round2Open: current.round2Open
-      });
+      const transitionPatch = getAutoSurveyTransition(
+        current.slide,
+        nextSlide,
+        {
+          round1Open: current.round1Open,
+          round2Open: current.round2Open,
+          surveyStatus: current.surveyStatus,
+          closesAtMs: current.closesAtMs,
+          pausedRemainingMs: current.pausedRemainingMs
+        },
+        surveyStore.getServerNowMs()
+      );
       applyOptimisticPatch({
         slide: nextSlide,
         step: nextStep,
@@ -732,6 +759,17 @@ export const ConsoleView: React.FC<{ autoRehearsal?: boolean }> = ({
             </span>
           </span>
 
+          {projectorConnected && !projectorAudioUnlocked && displayLive.soundEnabled !== false && (
+            <span
+              data-testid="status-projector-audio-warning"
+              title="Trình duyệt trên màn CHIẾU chưa được nhấp chuột để kích hoạt âm thanh"
+              className="hidden items-center gap-1 rounded-lg border border-[#C8963E]/60 bg-[#C8963E]/15 px-2.5 py-1 text-xs font-bold text-[#7C2D12] xl:inline-flex"
+            >
+              <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-[#B3261E]" />
+              <span>Âm Chiếu chưa mở</span>
+            </span>
+          )}
+
           <button
             type="button"
             data-testid="open-fullscreen-editor-btn"
@@ -889,7 +927,7 @@ export const ConsoleView: React.FC<{ autoRehearsal?: boolean }> = ({
                 />
               ) : (
                 <div className="flex h-full w-full items-center justify-center rounded-xl border border-dashed border-[#C8963E]/45 bg-[#FBF8F1] text-sm font-medium text-[#1F1A17]/60">
-                  Đã ở slide cuối cùng (11/11)
+                  Đã ở slide cuối cùng ({resolvedSlides.length}/{resolvedSlides.length})
                 </div>
               )}
             </div>
@@ -992,7 +1030,7 @@ export const ConsoleView: React.FC<{ autoRehearsal?: boolean }> = ({
           </div>
 
           <div
-            aria-label="Chuyển nhanh 11 slide"
+            aria-label={`Chuyển nhanh ${resolvedSlides.length} slide`}
             className="flex max-w-full flex-wrap items-center justify-center gap-1"
           >
             {resolvedSlides.map((s) => {
@@ -1046,6 +1084,8 @@ export const ConsoleView: React.FC<{ autoRehearsal?: boolean }> = ({
         assets={assets}
         r1RealCount={r1RealCount}
         r1FakeCount={r1FakeCount}
+        projectorConnected={projectorConnected}
+        projectorAudioUnlocked={projectorAudioUnlocked}
         onUpdateLive={applyOptimisticPatch}
         onSetHighlight={handleSetHighlight}
         onJumpToSlide={(num) => {

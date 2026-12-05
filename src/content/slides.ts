@@ -2,9 +2,199 @@ import type {
   ImageLayoutPresetConfig,
   ImageLayoutPresetId,
   SharedAssetSlotId,
+  SlideCustomImageLayoutConfig,
   SlideDefinition,
   SlidePairTransitionConfig
 } from '../types/survey';
+
+export const SURVEY_COUNT_SCALE_CONFIG = {
+  minSize: 120,
+  maxSize: 280,
+  minCount: 0,
+  maxCount: 40,
+  bounceScale: 1.12,
+  bounceDurationMs: 200
+} as const;
+
+export const SURVEY_DURATION_MS = 150_000;
+export const SURVEY_GRACE_MS = 15_000;
+
+/**
+ * Tọa độ & kích thước chuẩn (1920×1080, lề 80px, vùng nội dung 1760×760)
+ * cho bố cục ảnh tích hợp của S2 (Liên hệ), S6 (Bệ phóng), S7 (Lực cản), S8 (Định hướng hành động).
+ */
+export const imageLayouts: Record<number, SlideCustomImageLayoutConfig> = {
+  2: {
+    slide: 2,
+    canvasWidth: 1920,
+    canvasHeight: 1080,
+    marginX: 80,
+    contentWidth: 1760,
+    contentHeight: 760,
+    gridWidth: 1210,
+    cardWidth: 589,
+    cardHeight: 364,
+    imageColWidth: 518,
+    gapX: 32,
+    gapY: 32,
+    frames: [
+      {
+        slotId: 'slide2_main',
+        x: 1242,
+        y: 0,
+        width: 518,
+        height: 364,
+        alignedRow: 0,
+        badgeText: 'Minh họa',
+        badgeTone: 'jade',
+        revealStep: 2
+      },
+      {
+        slotId: 'slide2_f2',
+        x: 1242,
+        y: 396,
+        width: 518,
+        height: 364,
+        alignedRow: 1,
+        badgeText: 'Minh họa',
+        badgeTone: 'crimson',
+        revealStep: 4
+      }
+    ]
+  },
+  6: {
+    slide: 6,
+    canvasWidth: 1920,
+    canvasHeight: 1080,
+    marginX: 80,
+    contentWidth: 1760,
+    contentHeight: 760,
+    columns: 3,
+    colWidth: 560,
+    gapX: 40,
+    gapY: 18,
+    frames: [
+      {
+        slotId: 'slide6_main',
+        colIndex: 0,
+        x: 0,
+        y: 0,
+        width: 560,
+        height: 340,
+        badgeText: 'Minh họa',
+        badgeTone: 'jade',
+        revealStep: 1
+      },
+      {
+        slotId: 'slide6_f2',
+        colIndex: 1,
+        x: 600,
+        y: 0,
+        width: 560,
+        height: 340,
+        badgeText: 'Minh họa',
+        badgeTone: 'jade',
+        revealStep: 2
+      },
+      {
+        slotId: 'slide6_f3',
+        colIndex: 2,
+        x: 1200,
+        y: 0,
+        width: 560,
+        height: 340,
+        badgeText: 'Minh họa',
+        badgeTone: 'jade',
+        revealStep: 3
+      }
+    ]
+  },
+  7: {
+    slide: 7,
+    canvasWidth: 1920,
+    canvasHeight: 1080,
+    marginX: 80,
+    contentWidth: 1760,
+    contentHeight: 760,
+    columns: 3,
+    colWidth: 560,
+    gapX: 40,
+    gapY: 32,
+    frames: [
+      {
+        slotId: 'slide7_main',
+        colIndex: 0,
+        x: 0,
+        y: 412,
+        width: 560,
+        height: 300,
+        badgeText: 'Minh chứng',
+        badgeTone: 'crimson',
+        revealStep: 1
+      },
+      {
+        slotId: 'slide7_f2',
+        colIndex: 1,
+        x: 600,
+        y: 412,
+        width: 560,
+        height: 300,
+        badgeText: 'Minh chứng',
+        badgeTone: 'crimson',
+        revealStep: 2
+      },
+      {
+        slotId: 'slide7_f3',
+        colIndex: 2,
+        x: 1200,
+        y: 412,
+        width: 560,
+        height: 300,
+        badgeText: 'Minh chứng',
+        badgeTone: 'crimson',
+        revealStep: 3
+      }
+    ]
+  },
+  8: {
+    slide: 8,
+    canvasWidth: 1920,
+    canvasHeight: 1080,
+    marginX: 80,
+    contentWidth: 1760,
+    contentHeight: 760,
+    columns: 2,
+    colWidth: 840,
+    gapX: 80,
+    gapY: 16,
+    frames: [
+      {
+        slotId: 'slide8_main',
+        colIndex: 0,
+        x: 0,
+        y: 0,
+        width: 840,
+        height: 400,
+        minHeight: 360,
+        badgeText: 'Minh họa',
+        badgeTone: 'jade',
+        revealStep: 1
+      },
+      {
+        slotId: 'slide8_f2',
+        colIndex: 1,
+        x: 920,
+        y: 0,
+        width: 840,
+        height: 400,
+        minHeight: 360,
+        badgeText: 'Minh họa',
+        badgeTone: 'crimson',
+        revealStep: 2
+      }
+    ]
+  }
+};
 
 /**
  * Danh sách slot ảnh chính cho các slide có khung ảnh mặc định.
@@ -18,11 +208,11 @@ export const CORE_ASSET_SLOTS: SharedAssetSlotId[] = [
   'slide8_main',
   'slide9_main',
   'slide10_main',
-  'slide11_main'
+  'slide12_main'
 ];
 
 /**
- * Toàn bộ slot ảnh hợp lệ cho các khung đơn và bố cục đa khung (tối đa 4 khung/slide, 11 slide).
+ * Toàn bộ slot ảnh hợp lệ cho các khung đơn và bố cục đa khung (tối đa 4 khung/slide, 12 slide).
  */
 export const ALLOWED_ASSET_SLOTS: SharedAssetSlotId[] = [
   'slide1_hero', 'slide1_f2', 'slide1_f3', 'slide1_f4',
@@ -35,14 +225,16 @@ export const ALLOWED_ASSET_SLOTS: SharedAssetSlotId[] = [
   'slide8_main', 'slide8_f2', 'slide8_f3', 'slide8_f4',
   'slide9_main', 'slide9_f2', 'slide9_f3', 'slide9_f4',
   'slide10_main', 'slide10_f2', 'slide10_f3', 'slide10_f4',
-  'slide11_main', 'slide11_f2', 'slide11_f3', 'slide11_f4'
+  'slide11_main', 'slide11_f2', 'slide11_f3', 'slide11_f4',
+  'slide12_main', 'slide12_f2', 'slide12_f3', 'slide12_f4'
 ];
 
 export const EXTRA_SLIDE_SLOT_META: Record<
   number,
   { slotId: SharedAssetSlotId; hint: string }
 > = {
-  5: { slotId: 'slide5_main', hint: 'ảnh nền mờ nhẹ không che biểu đồ và QR' }
+  5: { slotId: 'slide5_main', hint: 'ảnh nền mờ nhẹ không che biểu đồ' },
+  11: { slotId: 'slide11_main', hint: 'ảnh nền mờ nhẹ không che biểu đồ' }
 };
 
 /**
@@ -151,7 +343,7 @@ const ALL_EDITABLE_PRESETS: ImageLayoutPresetId[] = [
 ];
 
 /**
- * CẤU TRÚC 11 SLIDE — NGỮ VĂN 12
+ * CẤU TRÚC 12 SLIDE — NGỮ VĂN 12
  */
 export const SLIDES: SlideDefinition[] = [
   {
@@ -293,7 +485,7 @@ export const SLIDES: SlideDefinition[] = [
     partLabel: 'PHẦN 2',
     sealLabel: 'PHẦN 2',
     title: 'Khảo sát nhanh',
-    subtitle: 'Khảo sát nhanh · ẩn danh · 3 câu hỏi',
+    subtitle: 'Quét 1 mã · Phần 1 (3 câu) → Phần 2 (cam kết)',
     stepsCount: 0,
     stepPreviews: [],
     transitionType: 'zoom-qr',
@@ -349,7 +541,7 @@ export const SLIDES: SlideDefinition[] = [
     verificationNotes: '',
     imageSlot: {
       slotId: 'slide5_main',
-      hint: 'ảnh nền mờ nhẹ không che biểu đồ và QR'
+      hint: 'ảnh nền mờ nhẹ không che biểu đồ'
     },
     defaultImageLayout: 'none',
     allowedImageLayouts: ALL_EDITABLE_PRESETS,
@@ -466,7 +658,7 @@ export const SLIDES: SlideDefinition[] = [
       slotId: 'slide7_main',
       hint: 'người trẻ dùng mạng xã hội / cảnh báo thông tin sai lệch'
     },
-    defaultImageLayout: 'side-large',
+    defaultImageLayout: 'strip-3',
     allowedImageLayouts: ALL_EDITABLE_PRESETS,
     imageFrameSlotIds: ['slide7_main', 'slide7_f2', 'slide7_f3', 'slide7_f4']
   },
@@ -632,6 +824,40 @@ export const SLIDES: SlideDefinition[] = [
   },
   {
     number: 11,
+    shortName: 'KQ KS2',
+    partIndex: 4,
+    partLabel: 'PHẦN 4d',
+    sealLabel: 'PHẦN 4',
+    title: 'Kết quả Khảo sát 2: Cam kết hành động',
+    stepsCount: 2,
+    stepPreviews: [
+      'Biểu đồ cam kết hành động của lớp',
+      'Tổng kết cam kết'
+    ],
+    transitionType: 'morph-survey-to-chart',
+    transitionMode: 'morph',
+    effects: {
+      disabled: false,
+      revealEffect: 'stagger',
+      staggerMs: 100,
+      chartGrow: true,
+      parallax: true,
+      speed: 'medium'
+    },
+    chartTitle11: 'Cam kết hành động tuần này',
+    commitSummaryPrefix11: 'Cả lớp cùng cam kết',
+    speakerNotes: '',
+    verificationNotes: '',
+    imageSlot: {
+      slotId: 'slide11_main',
+      hint: 'ảnh nền mờ nhẹ không che biểu đồ'
+    },
+    defaultImageLayout: 'none',
+    allowedImageLayouts: ALL_EDITABLE_PRESETS,
+    imageFrameSlotIds: ['slide11_main', 'slide11_f2', 'slide11_f3', 'slide11_f4']
+  },
+  {
+    number: 12,
     shortName: 'Ý nghĩa & Kết',
     partIndex: 5,
     partLabel: 'PHẦN 5',
@@ -670,12 +896,12 @@ export const SLIDES: SlideDefinition[] = [
     speakerNotes: '',
     verificationNotes: '',
     imageSlot: {
-      slotId: 'slide11_main',
+      slotId: 'slide12_main',
       hint: 'Hoàng thành Thăng Long hoặc Văn Miếu'
     },
     defaultImageLayout: 'none',
     allowedImageLayouts: ALL_EDITABLE_PRESETS,
-    imageFrameSlotIds: ['slide11_main', 'slide11_f2', 'slide11_f3', 'slide11_f4']
+    imageFrameSlotIds: ['slide12_main', 'slide12_f2', 'slide12_f3', 'slide12_f4']
   }
 ];
 
@@ -731,6 +957,11 @@ export const SLIDE_PAIR_TRANSITIONS: Record<string, SlidePairTransitionConfig> =
     effect: 'fade-through',
     durationMs: 300,
     label: 'Mờ qua'
+  },
+  '11->12': {
+    effect: 'return-drum',
+    durationMs: 650,
+    label: 'Thu trống đồng về kết'
   }
 };
 

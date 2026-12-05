@@ -5,7 +5,10 @@ export function parseHashRoute(hash: string, search = ''): AppRoute {
   if (search) {
     const params = new URLSearchParams(search);
     if (params.get('view') === 'survey') {
-      return { view: 'khao-sat', round: 1 };
+      const r = params.get('round');
+      if (r === '1') return { view: 'khao-sat', round: 1 };
+      if (r === '2') return { view: 'khao-sat', round: 2 };
+      return { view: 'khao-sat' };
     }
   }
 
@@ -23,7 +26,7 @@ export function parseHashRoute(hash: string, search = ''): AppRoute {
   const xemMatch = normalized.match(/^\/xem\/(\d+)$/);
   if (xemMatch) {
     const num = parseInt(xemMatch[1], 10);
-    const clamped = Math.max(1, Math.min(11, Number.isFinite(num) ? num : 1));
+    const clamped = Math.max(1, Math.min(12, Number.isFinite(num) ? num : 1));
     return { view: 'xem', initialSlide: clamped };
   }
   if (normalized === '/dieu-hanh/sua') {
@@ -35,12 +38,14 @@ export function parseHashRoute(hash: string, search = ''): AppRoute {
       autoRehearsal: queryParams.get('rehearsal') === '1'
     };
   }
+  if (normalized === '/khao-sat') {
+    return { view: 'khao-sat' };
+  }
   if (normalized === '/khao-sat/1') {
     return { view: 'khao-sat', round: 1 };
   }
-  // Route #/khao-sat/2 disabled (single-round survey only)
   if (normalized === '/khao-sat/2') {
-    return { view: 'picker' };
+    return { view: 'khao-sat', round: 2 };
   }
   return { view: 'picker' };
 }
@@ -90,10 +95,10 @@ export function validatePublicUrl(rawUrl: string, isInIframe = false): PublicUrl
   };
 }
 
-export function buildHashSurveyUrl(publicUrl: string, round: 1 | 2): string {
+export function buildHashSurveyUrl(publicUrl: string, round?: 1 | 2): string {
   const normalized = normalizePublicBaseUrl(publicUrl);
   if (!normalized) return '';
-  return `${normalized}/#/khao-sat/${round}`;
+  return round ? `${normalized}/#/khao-sat/${round}` : `${normalized}/#/khao-sat`;
 }
 
 export function buildHashShareViewUrl(publicUrl: string): string {

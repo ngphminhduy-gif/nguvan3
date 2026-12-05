@@ -62,7 +62,11 @@ export type SharedAssetSlotId =
   | 'slide11_main'
   | 'slide11_f2'
   | 'slide11_f3'
-  | 'slide11_f4';
+  | 'slide11_f4'
+  | 'slide12_main'
+  | 'slide12_f2'
+  | 'slide12_f3'
+  | 'slide12_f4';
 
 export interface ImageTransform {
   offsetX: number; // -50..50 (%)
@@ -101,6 +105,38 @@ export interface ImageLayoutPresetConfig {
   frameCount: number;
   frameBoxesPct: ImageFrameBoxPct[];
   defaultRevealEffect: ImageRevealEffect;
+}
+
+export interface SlideCustomImageFrameSpec {
+  slotId: SharedAssetSlotId;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  minHeight?: number;
+  colIndex?: number;
+  alignedRow?: number;
+  badgeText: string;
+  badgeTone: 'jade' | 'crimson' | 'gold';
+  revealStep: number;
+}
+
+export interface SlideCustomImageLayoutConfig {
+  slide: number;
+  canvasWidth: number;
+  canvasHeight: number;
+  marginX: number;
+  contentWidth: number;
+  contentHeight: number;
+  columns?: number;
+  colWidth?: number;
+  gridWidth?: number;
+  cardWidth?: number;
+  cardHeight?: number;
+  imageColWidth?: number;
+  gapX: number;
+  gapY: number;
+  frames: SlideCustomImageFrameSpec[];
 }
 
 export interface FrameMetaOverride {
@@ -151,6 +187,8 @@ export type SelectedEditorElement =
     }
   | null;
 
+export type SurveyTimerStatus = 'idle' | 'running' | 'paused' | 'closed';
+
 export interface LivePresentationState {
   slide: number;
   step: number;
@@ -158,6 +196,13 @@ export interface LivePresentationState {
   blackout: boolean;
   round1Open: boolean;
   round2Open: boolean;
+  surveyStatus?: SurveyTimerStatus;
+  closesAtMs?: number | null;
+  pausedRemainingMs?: number | null;
+  soundEnabled?: boolean;
+  soundVolume?: number; // 0..100
+  soundTestAt?: number;
+  muteInRehearsal?: boolean;
   groupName: string;
   classSize: number;
   publicUrl: string;
@@ -173,6 +218,9 @@ export interface LivePresentationState {
 export interface SurveyConfigState {
   round1Open: boolean;
   round2Open: boolean;
+  surveyStatus?: SurveyTimerStatus;
+  closesAtMs?: number | null;
+  pausedRemainingMs?: number | null;
   round1ClearedAt?: number;
   round2ClearedAt?: number;
 }
@@ -402,7 +450,7 @@ export type AppRoute =
   | { view: 'xem'; initialSlide?: number }
   | { view: 'dieu-hanh'; autoRehearsal?: boolean }
   | { view: 'dieu-hanh-sua' }
-  | { view: 'khao-sat'; round: 1 | 2 };
+  | { view: 'khao-sat'; round?: 1 | 2 };
 
 export interface PublicUrlValidation {
   isEmpty: boolean;

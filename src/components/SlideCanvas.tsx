@@ -18,13 +18,20 @@ import {
   Wifi
 } from 'lucide-react';
 import { QRCodeSVG } from 'qrcode.react';
-import { ALLOWED_ASSET_SLOTS, getSlidePairTransition, SLIDES } from '../content/slides';
+import {
+  ALLOWED_ASSET_SLOTS,
+  getSlidePairTransition,
+  imageLayouts,
+  SLIDES,
+  SURVEY_COUNT_SCALE_CONFIG
+} from '../content/slides';
 import {
   DECOR_ATTRIBUTION_CREDITS,
   getDecorUrlsForSlide,
   type DecorAssetId
 } from '../content/decor';
 import { SlideImageLayoutShell } from './SlideImageLayoutFrames';
+import { BookPhotoFrame } from './ImageSlot';
 import { CoverSlideS1 } from './CoverSlideS1';
 import { BronzeDrumHero, Decor, DecorSpaceStrip } from './Decor';
 import { HorizontalResultChart } from './ChartsPanel';
@@ -43,6 +50,7 @@ import {
   WaterWaveFooter
 } from './TrangVanMotifs';
 import { MOTION_TOKENS } from '../styles/motionTokens';
+import { surveyStore } from '../services/surveyStore';
 import {
   preloadImageUrls,
   preloadPresentationFonts,
@@ -51,10 +59,14 @@ import {
 } from '../utils/preloadAssets';
 import {
   aggregateRound1,
-  filterVisibleResponses
+  aggregateRound2,
+  computeScaledCounterSize,
+  filterVisibleResponses,
+  getEffectiveRemainingMs,
+  sortChartDataDesc
 } from '../utils/surveyLogic';
 import { buildHashSurveyUrl, formatShortDisplayUrl } from '../utils/routing';
-import { collectImageCredits } from '../utils/presentationHelpers';
+import { collectImageCredits, formatSecondsClock } from '../utils/presentationHelpers';
 import {
   DEFAULT_CHART_TITLES_4,
   DEFAULT_STATS_4,
@@ -73,6 +85,7 @@ import type {
   SelectedEditorElement,
   SharedAssetSlotId,
   SlideCardContent,
+  SlideCustomImageFrameSpec,
   SlideDefinition,
   SlideOverridePatch,
   SurveyResponseDoc
@@ -177,16 +190,21 @@ const StaticQrCard: React.FC<{
   size: number;
   dark?: boolean;
   compact?: boolean;
+  closed?: boolean;
+  reduceMotion?: boolean;
   viewerRole: 'projector' | 'console' | 'viewer';
-}> = ({ url, size, dark = true, compact = false, viewerRole }) => {
-  if (!url) {
+}> = ({ url, size, dark = true, compact = false, closed = false, reduceMotion = false, viewerRole }) => {
+  const boxSize = compact ? size + 20 : size + 56;
+
+  if (!url && !closed) {
     return (
       <div
         className={`flex flex-col items-center justify-center rounded-3xl border-2 border-dashed p-6 text-center ${
           dark
             ? 'border-[#C8963E]/60 bg-[#2A231F] text-[#F6EEDC]'
             : 'border-[#B3261E]/40 bg-[#FBF8F1] text-[#1F1A17]'
-        } ${compact ? 'h-44 w-52' : 'h-[560px] w-[560px]'}`}
+        }`}
+        style={{ width: boxSize, height: boxSize }}
       >
         <p className={`font-display font-bold ${compact ? 'text-[22px]' : 'text-[36px] leading-snug'}`}>
           {viewerRole === 'projector'
@@ -197,29 +215,178 @@ const StaticQrCard: React.FC<{
     );
   }
 
-  const shortUrl = formatShortDisplayUrl(url);
+  const shortUrl = url ? formatShortDisplayUrl(url) : '';
+  const fadeCls = reduceMotion
+    ? 'transition-none'
+    : 'transition-opacity duration-300 ease-out';
 
   return (
     <div className="flex flex-col items-center">
-      {/* Pure white card with >= 24px quiet zone, NO opacity/scale/blur animation */}
-      <div className={`bg-[#FFFFFF] ${compact ? 'p-2.5 shadow-md' : 'p-7 shadow-2xl'}`}>
-        <QRCodeSVG
-          value={url}
-          size={size}
-          level="M"
-          fgColor="#000000"
-          bgColor="#FFFFFF"
-          marginSize={4}
-          shapeRendering="crispEdges"
-        />
+      {/* Pure white card with >= 24px quiet zone; stationary when open, cross-fades 300ms when closed */}
+      <div
+        style={{ width: boxSize, height: boxSize }}
+        className={`relative bg-[#FFFFFF] ${compact ? 'shadow-md' : 'shadow-2xl'}`}
+      >
+        <div
+          aria-hidden={closed}
+          className={`absolute inset-0 flex items-center justify-center ${fadeCls} ${
+            closed ? 'pointer-events-none opacity-0' : 'opacity-100'
+          }`}
+        >
+          {url && (
+            <QRCodeSVG
+              value={url}
+              size={size}
+              level="M"
+              fgColor="#000000"
+              bgColor="#FFFFFF"
+              marginSize={4}
+              shapeRendering="crispEdges"
+            />
+          )}
+        </div>
+
+        <div
+          data-testid="qr-closed-overlay"
+          aria-hidden={!closed}
+          className={`absolute inset-0 flex flex-col items-center justify-center px-10 text-center ${fadeCls} ${
+            closed ? 'opacity-100' : 'pointer-events-none opacity-0'
+          }`}
+        >
+          <p className="font-display text-[40px] leading-snug font-extrabold text-[#1F1A17]">
+            Khảo sát đã đóng · Cảm ơn các bạn
+          </p>
+        </div>
       </div>
+
       <p
-        className={`text-center font-bold tracking-wide break-all ${
-          compact ? 'mt-1.5 max-w-[240px] text-[19px] leading-tight' : 'mt-5 max-w-[680px] text-[28px]'
+        className={`min-h-[38px] text-center font-bold tracking-wide break-all ${
+          compact ? 'mt-1.5 max-w-[240px] text-[19px] leading-tight' : 'mt-4 max-w-[680px] text-[28px]'
         } ${dark ? 'text-[#F6EEDC]' : 'text-[#1F1A17]'}`}
       >
-        {shortUrl}
+        {closed ? '' : shortUrl}
       </p>
+    </div>
+  );
+};
+
+const ParticipantCountDisplay: React.FC<{
+  count: number;
+  reduceMotion: boolean;
+}> = ({ count, reduceMotion }) => {
+  const [displayCount, setDisplayCount] = useState(count);
+  const [isBouncing, setIsBouncing] = useState(false);
+  const prevCountRef = useRef(count);
+
+  useEffect(() => {
+    const prev = prevCountRef.current;
+    prevCountRef.current = count;
+
+    if (reduceMotion || count === prev) {
+      setDisplayCount(count);
+      return;
+    }
+
+    if (count > prev) {
+      setIsBouncing(true);
+      const bounceTimer = window.setTimeout(
+        () => setIsBouncing(false),
+        Math.round(SURVEY_COUNT_SCALE_CONFIG.bounceDurationMs * 0.5)
+      );
+
+      const startVal = displayCount;
+      const startTime = performance.now();
+      let rafId = 0;
+      const duration = 260;
+
+      const tick = (now: number) => {
+        const p = Math.min(1, (now - startTime) / duration);
+        const eased = 1 - Math.pow(1 - p, 3);
+        setDisplayCount(Math.round(startVal + (count - startVal) * eased));
+        if (p < 1) {
+          rafId = requestAnimationFrame(tick);
+        }
+      };
+      rafId = requestAnimationFrame(tick);
+
+      return () => {
+        window.clearTimeout(bounceTimer);
+        cancelAnimationFrame(rafId);
+      };
+    }
+
+    setDisplayCount(count);
+    return undefined;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [count, reduceMotion]);
+
+  const targetPx = computeScaledCounterSize(count);
+  const baseScale = targetPx / SURVEY_COUNT_SCALE_CONFIG.maxSize;
+  const activeScale = isBouncing
+    ? baseScale * SURVEY_COUNT_SCALE_CONFIG.bounceScale
+    : baseScale;
+
+  return (
+    <div
+      data-testid="participant-counter-box"
+      className="relative flex h-[265px] w-[420px] shrink-0 items-center justify-center overflow-visible"
+    >
+      <motion.span
+        data-testid="participant-counter-value"
+        initial={false}
+        animate={{ scale: activeScale }}
+        transition={
+          reduceMotion
+            ? { duration: 0 }
+            : {
+                duration: SURVEY_COUNT_SCALE_CONFIG.bounceDurationMs / 2000,
+                ease: MORPH_EASE
+              }
+        }
+        style={{
+          fontSize: SURVEY_COUNT_SCALE_CONFIG.maxSize,
+          lineHeight: 0.9,
+          transformOrigin: 'center center'
+        }}
+        className="tabular-nums font-display inline-block font-extrabold text-[#F6EEDC] select-none"
+      >
+        {displayCount}
+      </motion.span>
+    </div>
+  );
+};
+
+const Slide8ColumnFrame: React.FC<{
+  defaultHeight: number;
+  minHeight: number;
+  hasImageBox: boolean;
+  titleText: string;
+  descText: string;
+  renderContent: (imageHeightPx: number) => React.ReactNode;
+}> = ({ defaultHeight, minHeight, hasImageBox, titleText, descText, renderContent }) => {
+  const hostRef = useRef<HTMLDivElement | null>(null);
+  const [imageHeightPx, setImageHeightPx] = useState<number>(defaultHeight);
+
+  useLayoutEffect(() => {
+    setImageHeightPx(defaultHeight);
+  }, [defaultHeight, hasImageBox, titleText, descText]);
+
+  useLayoutEffect(() => {
+    if (!hasImageBox) return;
+    const host = hostRef.current;
+    if (!host) return;
+    const overflow = host.scrollHeight - host.clientHeight;
+    if (overflow > 2 && imageHeightPx > minHeight) {
+      const nextHeight = Math.max(minHeight, imageHeightPx - Math.ceil(overflow) - 2);
+      if (nextHeight !== imageHeightPx) {
+        setImageHeightPx(nextHeight);
+      }
+    }
+  }, [hasImageBox, imageHeightPx, minHeight, titleText, descText]);
+
+  return (
+    <div ref={hostRef} className="flex h-full min-h-0 w-full flex-col">
+      {renderContent(imageHeightPx)}
     </div>
   );
 };
@@ -283,6 +450,17 @@ const SlideContentInner: React.FC<{
   const isProjector = isAnimatedSteps;
 
   const slide = def.number;
+  const [serverNowMs, setServerNowMs] = useState<number>(() => surveyStore.getServerNowMs());
+
+  useEffect(() => {
+    if (slide !== 4 || isViewer) return;
+    setServerNowMs(surveyStore.getServerNowMs());
+    const id = window.setInterval(() => {
+      setServerNowMs(surveyStore.getServerNowMs());
+    }, 250);
+    return () => window.clearInterval(id);
+  }, [slide, isViewer]);
+
   const step =
     isEditing || (isViewer && !viewerStepByStep)
       ? Math.max(def.stepsCount, 10)
@@ -390,15 +568,90 @@ const SlideContentInner: React.FC<{
   );
 
   const resolvedLayout = resolveEffectiveImageLayout(def, slidePatch, assets);
+  const customImageLayout = imageLayouts[slide];
+  const isIntegratedCustomLayout =
+    Boolean(customImageLayout) && resolvedLayout.presetId === def.defaultImageLayout;
   const hasActiveLayoutMedia =
     isEditing || resolvedLayout.activeSlots.some((sid) => Boolean(assets[sid]?.dataUrl));
   const hasSideImageSplit =
+    !isIntegratedCustomLayout &&
     resolvedLayout.presetId !== 'none' &&
     resolvedLayout.presetId !== 'bg-blur' &&
     resolvedLayout.presetId !== 'strip-3' &&
     hasActiveLayoutMedia;
   const hasBottomImageStrip =
-    resolvedLayout.presetId === 'strip-3' && hasActiveLayoutMedia;
+    !isIntegratedCustomLayout &&
+    resolvedLayout.presetId === 'strip-3' &&
+    hasActiveLayoutMedia;
+
+  const resolveIntegratedSlotId = (
+    frameSpec: SlideCustomImageFrameSpec,
+    frameIdx: number
+  ): SharedAssetSlotId => {
+    const customActive = slidePatch?.imageLayout?.activeSlotIds;
+    if (customActive && customActive[frameIdx]) {
+      return customActive[frameIdx];
+    }
+    return frameSpec.slotId;
+  };
+
+  const renderIntegratedImageFrame = (
+    frameSpec: SlideCustomImageFrameSpec,
+    frameIdx: number,
+    fallbackHint: string,
+    compactFrame = false,
+    slotOverride?: SharedAssetSlotId
+  ) => {
+    const slotId = slotOverride ?? resolveIntegratedSlotId(frameSpec, frameIdx);
+    const meta = resolvedLayout.frameMeta[slotId];
+    const resolvedBadge =
+      meta?.mediaKind === 'minh-chung'
+        ? 'Minh chứng'
+        : meta?.mediaKind === 'minh-hoa'
+          ? 'Minh họa'
+          : frameSpec.badgeText;
+    const activeIdx = resolvedLayout.activeSlots.indexOf(slotId);
+
+    return (
+      <BookPhotoFrame
+        slotId={slotId}
+        asset={assets[slotId]}
+        altFallback={def.title}
+        hint={fallbackHint}
+        frameLabel={
+          isEditing
+            ? `${frameSpec.badgeText} · ${frameSpec.width}×${frameSpec.height}`
+            : undefined
+        }
+        variant="clean"
+        badgeText={resolvedBadge}
+        badgeTone={frameSpec.badgeTone}
+        mediaKind={
+          meta?.mediaKind ??
+          (frameSpec.badgeText === 'Minh chứng' ? 'minh-chung' : 'minh-hoa')
+        }
+        frameOpacity={meta?.opacity ?? 100}
+        frameBrightness={meta?.brightness ?? 100}
+        tiltDeg={0}
+        compact={compactFrame}
+        className="h-full w-full"
+        editMode={isEditing}
+        selected={selectedImageSlot === slotId}
+        onSelectSlot={(sid) => {
+          onSelectImageSlot?.(sid);
+          onSelectElement?.({
+            kind: 'image',
+            slotId: sid,
+            frameIndex: activeIdx >= 0 ? activeIdx : frameIdx
+          });
+        }}
+        onSaveAssetOverride={onSaveAssetOverride}
+        onUpdateCaptionOverride={onUpdateCaptionOverride}
+        onUpdateTransformOverride={onUpdateTransformOverride}
+        onDeleteAssetOverride={onDeleteAssetOverride}
+      />
+    );
+  };
   const cardDragRef = useRef<{
     cardId: string;
     startX: number;
@@ -693,7 +946,7 @@ const SlideContentInner: React.FC<{
     );
   }
 
-  // SLIDE 2 — Liên hệ đời sống giới trẻ (lưới 2×2 lấp kín khung, 4 bước zoom-pop + morph trống đồng từ S1 + icon doodle)
+  // SLIDE 2 — Liên hệ đời sống giới trẻ (lưới 2×2 bên trái ~1210px + 2 khung ảnh bên phải ~518px căn theo hàng)
   if (slide === 2) {
     const cards = def.cards ?? [];
     const s2DecorIcons: DecorAssetId[] = [
@@ -702,12 +955,160 @@ const SlideContentInner: React.FC<{
       'hinhLongDen',
       'hinhLan'
     ];
+    const layout2 = customImageLayout;
+    const useIntegratedS2 = Boolean(isIntegratedCustomLayout && layout2 && cards.length <= 4);
     const titlePx = getAdaptiveTitlePx(def.title, hasSideImageSplit);
+    const marginX = layout2?.marginX ?? 80;
+    const gapX2 = layout2?.gapX ?? 32;
+    const gapY2 = layout2?.gapY ?? 32;
+    const gridW2 = layout2?.gridWidth ?? 1210;
+    const imageColW2 = layout2?.imageColWidth ?? 518;
+    const cardH2 = layout2?.cardHeight ?? 364;
 
-    return wrapWithImageLayout(
+    const renderS2Card = (card: SlideCardContent, idx: number, rowHasImage: boolean) => {
+      const isResponsibility =
+        idx === 3 || card.id === 's2-4' || card.title.toLowerCase().includes('trách nhiệm');
+      const effectiveAccent = isResponsibility ? 'crimson' : card.accent;
+      const stripeColor =
+        effectiveAccent === 'jade'
+          ? 'bg-[#2F6F6B]'
+          : effectiveAccent === 'gold'
+            ? 'bg-[#C8963E]'
+            : effectiveAccent === 'crimson'
+              ? 'bg-[#B3261E]'
+              : 'bg-[#1F1A17]';
+      const borderColor =
+        effectiveAccent === 'crimson'
+          ? 'border-2 border-[#B3261E]/75 bg-[#B3261E]/[0.05]'
+          : 'border border-[#C8963E]/60 bg-[#FBF8F1]/90';
+      const titleColor =
+        effectiveAccent === 'jade'
+          ? 'text-[#2F6F6B]'
+          : effectiveAccent === 'gold'
+            ? 'text-[#855814]'
+            : effectiveAccent === 'crimson'
+              ? 'text-[#B3261E]'
+              : 'text-[#1F1A17]';
+      const iconBg =
+        effectiveAccent === 'jade'
+          ? 'bg-[#2F6F6B]/12'
+          : effectiveAccent === 'gold'
+            ? 'bg-[#C8963E]/18'
+            : effectiveAccent === 'crimson'
+              ? 'bg-[#B3261E]/14'
+              : 'bg-[#1F1A17]/10';
+      const iconAssetId = s2DecorIcons[idx % s2DecorIcons.length];
+      const bodyPx = Math.max(34, getAdaptiveBodyPx(card.description));
+      const isCardSelected =
+        isEditing && selectedElement?.kind === 'card' && selectedElement.cardId === card.id;
+
+      return (
+        <Reveal
+          key={card.id}
+          layoutId={card.layoutId ? lid(card.layoutId) : undefined}
+          effect={effects.revealEffect ?? 'zoom-pop'}
+          disabled={reduceMotion}
+          speed="medium"
+          staggerMs={85}
+          visible={step >= idx + 1}
+          dimWhenHidden={true}
+          staggerIndex={0}
+          highlightIndex={idx + 1}
+          activeHighlight={highlight}
+          style={getCardStyle(card.id)}
+          onClick={
+            isEditing
+              ? (e) => {
+                  e.stopPropagation();
+                  onSelectElement?.({ kind: 'card', cardId: card.id, cardIndex: idx, listKind: 'cards' });
+                }
+              : undefined
+          }
+          data-overflow-guard="true"
+          className={`relative flex h-full flex-col justify-center overflow-hidden rounded-[24px] shadow-[0_14px_34px_rgba(31,26,23,0.08)] ${
+            useIntegratedS2
+              ? rowHasImage
+                ? 'py-5 pr-7 pl-8'
+                : 'py-6 pr-9 pl-11'
+              : hasSideImageSplit
+                ? 'py-5 pr-5 pl-7'
+                : 'py-6 pr-9 pl-11'
+          } ${borderColor} ${isCardSelected ? 'ring-4 ring-[#C8963E]' : ''}`}
+        >
+          {renderCardResizeHandles(card.id)}
+          <div
+            className={`pointer-events-none absolute inset-y-0 left-0 w-[10px] ${stripeColor}`}
+            aria-hidden="true"
+          />
+          <span
+            aria-hidden="true"
+            className={`pointer-events-none font-display tabular-nums absolute right-5 bottom-1 leading-none font-extrabold text-[#1F1A17]/[0.06] ${
+              useIntegratedS2 && rowHasImage ? 'text-[92px]' : 'text-[116px]'
+            }`}
+          >
+            0{idx + 1}
+          </span>
+
+          {/* Icon 80-96px đặt ngang hàng cạnh tiêu đề thẻ */}
+          <div className="relative z-10 flex items-center gap-4">
+            <div
+              aria-hidden="true"
+              className={`flex shrink-0 items-center justify-center rounded-[20px] p-2 ${
+                useIntegratedS2
+                  ? 'h-[84px] w-[84px]'
+                  : hasSideImageSplit
+                    ? 'h-[80px] w-[80px]'
+                    : 'h-[92px] w-[92px]'
+              } ${iconBg}`}
+            >
+              <Decor
+                id={iconAssetId}
+                color="#5A3E2B"
+                className={useIntegratedS2 ? 'h-[68px]' : hasSideImageSplit ? 'h-[64px]' : 'h-[76px]'}
+              />
+            </div>
+
+            <div className="flex min-w-0 flex-1 items-center justify-between gap-2">
+              <h3
+                className={`font-display flex-1 leading-[1.12] font-extrabold ${
+                  useIntegratedS2 && rowHasImage ? 'text-[42px]' : 'text-[46px]'
+                } ${titleColor}`}
+              >
+                {renderEditable(
+                  `card:${card.id}:title`,
+                  card.title,
+                  FIELD_CHAR_LIMITS.cardTitle,
+                  (p, f) => commitCardField(cards, idx, 'title', p, f)
+                )}
+              </h3>
+              {renderCardDragHandle(card.id, idx)}
+            </div>
+          </div>
+
+          <div
+            style={{ fontSize: bodyPx }}
+            className="relative z-10 mt-3.5 leading-[1.35] font-medium text-[#1F1A17]"
+          >
+            {renderEditable(
+              `card:${card.id}:description`,
+              card.description,
+              FIELD_CHAR_LIMITS.cardDescription,
+              (p, f) => commitCardField(cards, idx, 'description', p, f)
+            )}
+          </div>
+        </Reveal>
+      );
+    };
+
+    const s2Inner = (
       <div
-        className={`relative flex h-full flex-col justify-between px-[80px] pt-[56px] pb-[84px] ${
-          hasSideImageSplit || hasBottomImageStrip ? 'gap-4' : 'gap-6'
+        style={useIntegratedS2 ? { paddingLeft: marginX, paddingRight: marginX } : undefined}
+        className={`relative flex h-full flex-col justify-between ${
+          useIntegratedS2
+            ? 'pt-[44px] pb-[84px] gap-4'
+            : `px-[80px] pt-[56px] pb-[84px] ${
+                hasSideImageSplit || hasBottomImageStrip ? 'gap-4' : 'gap-6'
+              }`
         }`}
       >
         <div
@@ -739,136 +1140,83 @@ const SlideContentInner: React.FC<{
           />
           <h2
             style={{ fontSize: titlePx }}
-            className="font-display mt-3 leading-[1.1] font-extrabold text-[#1F1A17]"
+            className="font-display mt-2.5 leading-[1.08] font-extrabold text-[#1F1A17]"
           >
             {renderEditable('title', def.title, FIELD_CHAR_LIMITS.title, (p, f) => commitField('title', p, f))}
           </h2>
-          <BrushUnderline className="mt-3 w-96" draw={!reduceMotion && isProjector} />
+          <BrushUnderline className="mt-2.5 w-96" draw={!reduceMotion && isProjector} />
         </div>
 
-        <div
-          className={`relative z-10 grid flex-1 items-stretch ${
-            hasSideImageSplit ? 'gap-5' : 'gap-8'
-          } ${cards.length > 4 ? 'grid-cols-3' : 'grid-cols-2'}`}
-        >
-          {cards.map((card, idx) => {
-            const isResponsibility =
-              idx === 3 || card.id === 's2-4' || card.title.toLowerCase().includes('trách nhiệm');
-            const effectiveAccent = isResponsibility ? 'crimson' : card.accent;
-            const stripeColor =
-              effectiveAccent === 'jade'
-                ? 'bg-[#2F6F6B]'
-                : effectiveAccent === 'gold'
-                  ? 'bg-[#C8963E]'
-                  : effectiveAccent === 'crimson'
-                    ? 'bg-[#B3261E]'
-                    : 'bg-[#1F1A17]';
-            const borderColor =
-              effectiveAccent === 'crimson'
-                ? 'border-2 border-[#B3261E]/75 bg-[#B3261E]/[0.05]'
-                : 'border border-[#C8963E]/60 bg-[#FBF8F1]/90';
-            const titleColor =
-              effectiveAccent === 'jade'
-                ? 'text-[#2F6F6B]'
-                : effectiveAccent === 'gold'
-                  ? 'text-[#855814]'
-                  : effectiveAccent === 'crimson'
-                    ? 'text-[#B3261E]'
-                    : 'text-[#1F1A17]';
-            const iconBg =
-              effectiveAccent === 'jade'
-                ? 'bg-[#2F6F6B]/12'
-                : effectiveAccent === 'gold'
-                  ? 'bg-[#C8963E]/18'
-                  : effectiveAccent === 'crimson'
-                    ? 'bg-[#B3261E]/14'
-                    : 'bg-[#1F1A17]/10';
-            const iconAssetId = s2DecorIcons[idx % s2DecorIcons.length];
-            const bodyPx = getAdaptiveBodyPx(card.description);
-            const isCardSelected =
-              isEditing && selectedElement?.kind === 'card' && selectedElement.cardId === card.id;
+        {useIntegratedS2 && layout2 ? (
+          <div
+            style={{ gap: gapY2 }}
+            className="relative z-10 flex min-h-0 flex-1 flex-col justify-center"
+          >
+            {[0, 1].map((rowIdx) => {
+              const rowCards = cards.slice(rowIdx * 2, rowIdx * 2 + 2);
+              if (rowCards.length === 0) return null;
+              const frameSpec = layout2.frames.find((f) => f.alignedRow === rowIdx);
+              const showFrame =
+                Boolean(frameSpec) &&
+                (isEditing || Boolean(frameSpec && assets[frameSpec.slotId]?.dataUrl));
 
-            return (
-              <Reveal
-                key={card.id}
-                layoutId={card.layoutId ? lid(card.layoutId) : undefined}
-                effect={effects.revealEffect ?? 'zoom-pop'}
-                disabled={reduceMotion}
-                speed="medium"
-                staggerMs={85}
-                visible={step >= idx + 1}
-                dimWhenHidden={true}
-                staggerIndex={0}
-                highlightIndex={idx + 1}
-                activeHighlight={highlight}
-                style={getCardStyle(card.id)}
-                onClick={
-                  isEditing
-                    ? (e) => {
-                        e.stopPropagation();
-                        onSelectElement?.({ kind: 'card', cardId: card.id, cardIndex: idx, listKind: 'cards' });
-                      }
-                    : undefined
-                }
-                data-overflow-guard="true"
-                className={`relative flex items-center overflow-hidden rounded-[24px] shadow-[0_14px_34px_rgba(31,26,23,0.08)] ${
-                  hasSideImageSplit ? 'gap-4 py-5 pr-5 pl-7' : 'gap-7 py-6 pr-9 pl-11'
-                } ${borderColor} ${
-                  isCardSelected ? 'ring-4 ring-[#C8963E]' : ''
-                }`}
-              >
-                {renderCardResizeHandles(card.id)}
-                <div className={`pointer-events-none absolute inset-y-0 left-0 w-[10px] ${stripeColor}`} aria-hidden="true" />
-                <span
-                  aria-hidden="true"
-                  className="pointer-events-none font-display tabular-nums absolute right-6 bottom-2 text-[118px] leading-none font-extrabold text-[#1F1A17]/[0.06]"
-                >
-                  0{idx + 1}
-                </span>
-
+              return (
                 <div
-                  aria-hidden="true"
-                  className={`flex shrink-0 items-center justify-center rounded-[20px] p-2 ${
-                    hasSideImageSplit ? 'h-[80px] w-[80px]' : 'h-[124px] w-[124px]'
-                  } ${iconBg}`}
+                  key={rowIdx}
+                  style={{ height: cardH2, gap: gapX2 }}
+                  className="flex min-h-0 w-full items-stretch"
                 >
-                  <Decor
-                    id={iconAssetId}
-                    color="#5A3E2B"
-                    className={hasSideImageSplit ? 'h-[64px]' : 'h-[108px]'}
-                  />
-                </div>
-
-                <div className="relative z-10 flex min-w-0 flex-1 flex-col justify-center">
-                  <div className="flex items-center justify-between gap-3">
-                    <h3 className={`font-display flex-1 text-[46px] leading-[1.15] font-extrabold ${titleColor}`}>
-                      {renderEditable(
-                        `card:${card.id}:title`,
-                        card.title,
-                        FIELD_CHAR_LIMITS.cardTitle,
-                        (p, f) => commitCardField(cards, idx, 'title', p, f)
-                      )}
-                    </h3>
-                    {renderCardDragHandle(card.id, idx)}
-                  </div>
                   <div
-                    style={{ fontSize: bodyPx }}
-                    className="mt-3 leading-[1.4] font-medium text-[#1F1A17]"
+                    style={{
+                      width: showFrame ? gridW2 : '100%',
+                      gap: gapX2
+                    }}
+                    className={`grid min-w-0 items-stretch ${
+                      rowCards.length === 1 ? 'grid-cols-1' : 'grid-cols-2'
+                    }`}
                   >
-                    {renderEditable(
-                      `card:${card.id}:description`,
-                      card.description,
-                      FIELD_CHAR_LIMITS.cardDescription,
-                      (p, f) => commitCardField(cards, idx, 'description', p, f)
+                    {rowCards.map((card, localIdx) =>
+                      renderS2Card(card, rowIdx * 2 + localIdx, showFrame)
                     )}
                   </div>
+
+                  {showFrame && frameSpec && (
+                    <Reveal
+                      effect="float-in"
+                      disabled={reduceMotion}
+                      speed="medium"
+                      staggerIndex={0}
+                      visible={isEditing || step >= frameSpec.revealStep}
+                      dimWhenHidden={true}
+                      style={{ width: imageColW2, height: cardH2 }}
+                      className="shrink-0"
+                    >
+                      {renderIntegratedImageFrame(
+                        frameSpec,
+                        rowIdx,
+                        rowIdx === 0
+                          ? 'người trẻ tìm hiểu lịch sử, đời sống văn hóa trên thiết bị số'
+                          : 'người trẻ trước thách thức và trách nhiệm gìn giữ bản sắc'
+                      )}
+                    </Reveal>
+                  )}
                 </div>
-              </Reveal>
-            );
-          })}
-        </div>
+              );
+            })}
+          </div>
+        ) : (
+          <div
+            className={`relative z-10 grid flex-1 items-stretch ${
+              hasSideImageSplit ? 'gap-5' : 'gap-8'
+            } ${cards.length > 4 ? 'grid-cols-3' : 'grid-cols-2'}`}
+          >
+            {cards.map((card, idx) => renderS2Card(card, idx, hasSideImageSplit))}
+          </div>
+        )}
       </div>
     );
+
+    return useIntegratedS2 ? s2Inner : wrapWithImageLayout(s2Inner);
   }
 
   // SLIDE 3 — Mức độ phổ biến của không gian số (3 số khổng lồ + thanh ~80% dân số + nguồn góc)
@@ -1103,23 +1451,56 @@ const SlideContentInner: React.FC<{
     );
   }
 
-  // SLIDE 4 — QR Khảo sát (0 bước; QR static, NO morph/scale/blur/opacity animation!)
+  // SLIDE 4 — QR Khảo sát (0 bước; QR static, đếm ngược 02:30 + số người tham gia to dần 120px->280px)
   if (slide === 4) {
-    const surveyUrl = buildHashSurveyUrl(live.publicUrl, 1);
+    const surveyUrl = buildHashSurveyUrl(live.publicUrl);
     const count = r1Agg.totalResponses;
     const headerLayoutId = lid('survey1-header-card');
     const questions = def.surveyQuestions ?? [];
     const titlePx = getAdaptiveTitlePx(def.title);
 
+    const remainingMs = getEffectiveRemainingMs(live, serverNowMs);
+    const remainingSec = Math.ceil(remainingMs / 1000);
+    const isSurveyClosed =
+      !isViewer &&
+      (live.surveyStatus === 'closed' ||
+        (live.surveyStatus === 'running' &&
+          typeof live.closesAtMs === 'number' &&
+          serverNowMs >= live.closesAtMs));
+    const isUrgent = !isSurveyClosed && live.surveyStatus === 'running' && remainingSec <= 10;
+
     return (
-      <div className="relative grid h-full grid-cols-12 items-center gap-12 px-[80px] pt-[56px] pb-[84px] text-[#F6EEDC]">
+      <div className="relative grid h-full grid-cols-12 items-center gap-12 px-[80px] pt-[52px] pb-[84px] text-[#F6EEDC]">
         {/* Trống đồng vàng đồng mờ góc phải (tránh xa vùng QR bên trái) */}
         <div className="pointer-events-none absolute -top-24 -right-24 z-0 opacity-[0.08]" aria-hidden="true">
           <BronzeDrumHero className="h-[460px] w-[460px]" spin={false} />
         </div>
 
-        {/* Static QR column — replaced with read-only notice on #/xem */}
+        {/* Static QR column + countdown clock above — replaced with read-only notice on #/xem */}
         <div className="relative z-10 col-span-5 flex h-full flex-col items-center justify-center">
+          {!isViewer && (
+            <div
+              data-testid="projector-survey-timer"
+              className={`mb-4 flex items-center gap-3.5 rounded-2xl border px-7 py-2.5 shadow-lg transition-colors duration-300 ${
+                isSurveyClosed
+                  ? 'border-[#B3261E]/75 bg-[#B3261E]/25 text-[#F6EEDC]'
+                  : isUrgent
+                    ? 'border-[#B3261E] bg-[#B3261E] text-white'
+                    : 'border-[#C8963E]/65 bg-[#2A231F]/95 text-[#F6EEDC]'
+              }`}
+            >
+              <Clock className="h-10 w-10 shrink-0" strokeWidth={2.2} />
+              <span className="font-display tabular-nums text-[52px] leading-none font-extrabold tracking-wide">
+                {isSurveyClosed ? '00:00' : formatSecondsClock(remainingSec)}
+              </span>
+              {live.surveyStatus === 'paused' && (
+                <span className="ml-1 rounded-lg bg-[#C8963E]/30 px-2.5 py-1 text-[20px] font-bold text-[#E3B462]">
+                  TẠM DỪNG
+                </span>
+              )}
+            </div>
+          )}
+
           {isViewer ? (
             <div
               data-testid="viewer-qr-disabled"
@@ -1136,7 +1517,14 @@ const SlideContentInner: React.FC<{
               </p>
             </div>
           ) : (
-            <StaticQrCard url={surveyUrl} size={500} dark={true} viewerRole={viewerRole} />
+            <StaticQrCard
+              url={surveyUrl}
+              size={500}
+              dark={true}
+              closed={isSurveyClosed}
+              reduceMotion={reduceMotion}
+              viewerRole={viewerRole}
+            />
           )}
         </div>
 
@@ -1149,7 +1537,7 @@ const SlideContentInner: React.FC<{
               ? { duration: MOTION_TOKENS.duration.reduced }
               : { duration: 0.3, ease: MORPH_EASE }
           }
-          className="relative z-10 col-span-7 flex h-full flex-col justify-between gap-5 py-2"
+          className="relative z-10 col-span-7 flex h-full flex-col justify-between gap-4 py-1"
         >
           <div className="shrink-0">
             <RedSealStamp
@@ -1164,7 +1552,7 @@ const SlideContentInner: React.FC<{
             />
             <h2
               style={{ fontSize: titlePx }}
-              className="font-display mt-3 leading-[1.08] font-extrabold text-[#F6EEDC]"
+              className="font-display mt-2.5 leading-[1.08] font-extrabold text-[#F6EEDC]"
             >
               {renderEditable(
                 'title',
@@ -1174,7 +1562,7 @@ const SlideContentInner: React.FC<{
                 { dark: true }
               )}
             </h2>
-            <div className="mt-2 text-[32px] font-semibold text-[#E3B462]">
+            <div className="mt-1.5 text-[30px] font-semibold text-[#E3B462]">
               {renderEditable(
                 'subtitle',
                 def.subtitle ?? '',
@@ -1185,13 +1573,13 @@ const SlideContentInner: React.FC<{
             </div>
           </div>
 
-          <div className="flex flex-1 flex-col justify-center gap-5 rounded-[24px] border border-[#C8963E]/50 bg-[#2A231F]/92 px-8 py-6">
+          <div className="flex flex-col justify-center gap-3.5 rounded-[24px] border border-[#C8963E]/50 bg-[#2A231F]/92 px-7 py-5">
             {questions.map((q, idx) => (
-              <div key={`${idx}-${q.slice(0, 12)}`} className="flex items-start gap-5">
-                <span className="font-display tabular-nums shrink-0 text-[42px] leading-[1.2] font-extrabold text-[#E3B462]">
+              <div key={`${idx}-${q.slice(0, 12)}`} className="flex items-start gap-4">
+                <span className="font-display tabular-nums shrink-0 text-[34px] leading-[1.2] font-extrabold text-[#E3B462]">
                   0{idx + 1}
                 </span>
-                <div className="flex-1 text-[42px] leading-[1.28] font-medium text-[#F6EEDC]">
+                <div className="flex-1 text-[34px] leading-[1.28] font-medium text-[#F6EEDC]">
                   {renderEditable(
                     `surveyQuestions:${idx}`,
                     q,
@@ -1208,28 +1596,26 @@ const SlideContentInner: React.FC<{
             layout={Boolean(headerLayoutId)}
             layoutId={headerLayoutId}
             transition={{ layout: { duration: MOTION_TOKENS.duration.slow, ease: MORPH_EASE } }}
-            className="flex shrink-0 items-center justify-between rounded-[24px] border-2 border-[#C8963E]/60 bg-[#2A231F] px-9 py-4"
+            className="flex h-[296px] shrink-0 items-center justify-between gap-4 rounded-[24px] border-2 border-[#C8963E]/60 bg-[#2A231F] px-9"
           >
-            <span className="text-[32px] font-bold text-[#F6EEDC]/90">
-              Khảo sát · Đã có
-            </span>
-            <div className="flex items-baseline gap-3">
-              <span className="tabular-nums font-display text-[104px] leading-none font-extrabold text-[#F6EEDC]">
-                {count}
+            <div className="flex flex-col justify-center">
+              <span className="text-[32px] font-bold text-[#F6EEDC]/90">
+                Khảo sát · Đã có
               </span>
-              <span className="tabular-nums text-[36px] font-semibold text-[#E3B462]">
+              <span className="tabular-nums mt-1 text-[36px] font-semibold text-[#E3B462]">
                 / {live.classSize} bạn
               </span>
             </div>
+
+            <ParticipantCountDisplay count={count} reduceMotion={reduceMotion} />
           </motion.div>
         </motion.div>
       </div>
     );
   }
 
-  // SLIDE 5 — Kết quả Khảo sát 1 (3 biểu đồ thanh ngang 3 cột bằng nhau + câu kết từng bước + QR cố định góc dưới)
+  // SLIDE 5 — Kết quả Khảo sát 1 (CHỈ hiển thị 3 biểu đồ + câu kết, KHÔNG có mã QR nhỏ)
   if (slide === 5) {
-    const surveyUrl = buildHashSurveyUrl(live.publicUrl, 1);
     const animateCharts = isProjector && Boolean(effects.chartGrow) && !reduceMotion;
     const chartTitles4: string[] = def.chartTitles4 ?? DEFAULT_CHART_TITLES_4;
     const titlePx = getAdaptiveTitlePx(def.title, hasSideImageSplit);
@@ -1329,7 +1715,7 @@ const SlideContentInner: React.FC<{
           </div>
         )}
 
-        <div className="flex shrink-0 items-center gap-6">
+        <div className="flex shrink-0 items-center">
           <Reveal
             effect="float-in"
             disabled={reduceMotion}
@@ -1344,33 +1730,30 @@ const SlideContentInner: React.FC<{
               {isViewer && r1Agg.totalResponses === 0 ? 'Chưa có kết quả khảo sát.' : takeawaySummary}
             </div>
           </Reveal>
-          {!isViewer && surveyUrl && (
-            <div className="shrink-0">
-              <StaticQrCard
-                url={surveyUrl}
-                size={102}
-                dark={false}
-                compact
-                viewerRole={viewerRole}
-              />
-            </div>
-          )}
         </div>
       </div>
     );
   }
 
-  // SLIDE 6 — Mặt "Bệ phóng": Làm mới & lan tỏa bản sắc (3 thẻ dọc cao bằng nhau, chip >= 32px)
+  // SLIDE 6 — Mặt "Bệ phóng": Làm mới & lan tỏa bản sắc (3 cột 560px: ảnh 560×340 ở trên + thẻ chữ ở dưới)
   if (slide === 6) {
     const cards = def.cards ?? [];
     const s6Icons = [Music2, Clapperboard, Sparkles];
+    const layout6 = customImageLayout;
+    const useIntegratedS6 = Boolean(isIntegratedCustomLayout && layout6 && cards.length <= 3);
     const titlePx = getAdaptiveTitlePx(def.title, hasSideImageSplit);
     const compactS6 = hasBottomImageStrip || hasSideImageSplit;
+    const marginX = layout6?.marginX ?? 80;
+    const gapX6 = layout6?.gapX ?? 40;
+    const gapY6 = layout6?.gapY ?? 18;
 
-    return wrapWithImageLayout(
+    const s6Inner = (
       <div
-        className={`relative flex h-full flex-col justify-between px-[80px] pt-[56px] pb-[84px] ${
-          compactS6 ? 'gap-4' : 'gap-7'
+        style={useIntegratedS6 ? { paddingLeft: marginX, paddingRight: marginX } : undefined}
+        className={`relative flex h-full flex-col justify-between ${
+          useIntegratedS6
+            ? 'gap-4 pt-[44px] pb-[84px]'
+            : `px-[80px] pt-[56px] pb-[84px] ${compactS6 ? 'gap-4' : 'gap-7'}`
         }`}
       >
         {/* Cụm hoa sen giữa làm watermark góc dưới phải */}
@@ -1391,25 +1774,30 @@ const SlideContentInner: React.FC<{
             />
             <h2
               style={{ fontSize: titlePx }}
-              className="font-display mt-2.5 leading-[1.08] font-extrabold text-[#2F6F6B]"
+              className="font-display mt-2 leading-[1.08] font-extrabold text-[#2F6F6B]"
             >
               {renderEditable('title', def.title, FIELD_CHAR_LIMITS.title, (p, f) => commitField('title', p, f))}
             </h2>
-            <BrushUnderline color="#2F6F6B" className="mt-2.5 w-96" draw={!reduceMotion && isProjector} />
+            <BrushUnderline color="#2F6F6B" className="mt-2 w-96" draw={!reduceMotion && isProjector} />
             <Decor
               id="daiHoaVan1"
               filter="hue-rotate(155deg) saturate(0.72) brightness(0.95)"
-              className={compactS6 ? 'mt-2 h-[26px]' : 'mt-2 h-[30px]'}
+              className={useIntegratedS6 || compactS6 ? 'mt-1.5 h-[22px]' : 'mt-2 h-[30px]'}
             />
           </div>
           <Decor id="hoaSenXanh" className="h-[88px] shrink-0 opacity-90" />
         </div>
 
         <div
-          className={`relative z-10 grid flex-1 items-stretch ${
-            hasSideImageSplit
-              ? 'grid-cols-1 gap-4'
-              : `gap-8 ${cards.length === 2 ? 'grid-cols-2' : 'grid-cols-3'}`
+          style={useIntegratedS6 ? { gap: gapX6 } : undefined}
+          className={`relative z-10 grid min-h-0 flex-1 items-stretch ${
+            useIntegratedS6
+              ? cards.length === 2
+                ? 'grid-cols-2'
+                : 'grid-cols-3'
+              : hasSideImageSplit
+                ? 'grid-cols-1 gap-4'
+                : `gap-8 ${cards.length === 2 ? 'grid-cols-2' : 'grid-cols-3'}`
           }`}
         >
           {cards.map((card, idx) => {
@@ -1423,7 +1811,15 @@ const SlideContentInner: React.FC<{
               .filter(Boolean);
             const showExampleChips = !isEditing && !hasRichDesc && chipParts.length > 0;
 
-            return (
+            const frameSpec = useIntegratedS6
+              ? layout6?.frames.find((f) => f.colIndex === idx)
+              : undefined;
+            const resolvedSlotId = frameSpec ? resolveIntegratedSlotId(frameSpec, idx) : undefined;
+            const showColImage =
+              Boolean(frameSpec && resolvedSlotId) &&
+              (isEditing || Boolean(resolvedSlotId && assets[resolvedSlotId]?.dataUrl));
+
+            const cardElement = (
               <Reveal
                 key={card.id}
                 layoutId={card.layoutId ? lid(card.layoutId) : undefined}
@@ -1448,89 +1844,185 @@ const SlideContentInner: React.FC<{
                     : undefined
                 }
                 data-overflow-guard="true"
-                className={`relative flex overflow-hidden rounded-[24px] border border-[#2F6F6B]/60 bg-[#FBF8F1]/92 shadow-[0_14px_34px_rgba(31,26,23,0.08)] transition-colors duration-700 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none ${
-                  hasSideImageSplit
-                    ? 'flex-row items-center gap-6 py-4 pr-7 pl-9'
-                    : compactS6
-                      ? 'flex-col justify-between py-4 pr-7 pl-10'
-                      : 'flex-col justify-between py-7 pr-8 pl-11'
+                className={`relative flex min-h-0 flex-1 overflow-hidden rounded-[24px] border border-[#2F6F6B]/60 bg-[#FBF8F1]/92 shadow-[0_14px_34px_rgba(31,26,23,0.08)] transition-colors duration-700 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none ${
+                  useIntegratedS6
+                    ? showColImage
+                      ? 'flex-col justify-between py-4 pr-6 pl-8'
+                      : 'flex-col justify-center gap-4 py-6 pr-8 pl-10'
+                    : hasSideImageSplit
+                      ? 'flex-row items-center gap-6 py-4 pr-7 pl-9'
+                      : compactS6
+                        ? 'flex-col justify-between py-4 pr-7 pl-10'
+                        : 'flex-col justify-between py-7 pr-8 pl-11'
                 } ${isCardSelected ? 'ring-4 ring-[#C8963E]' : ''}`}
               >
                 {renderCardResizeHandles(card.id)}
                 <div aria-hidden="true" className="pointer-events-none absolute inset-y-0 left-0 w-[10px] bg-[#2F6F6B]" />
                 <span
                   aria-hidden="true"
-                  className={`pointer-events-none font-display tabular-nums absolute right-6 text-[#2F6F6B]/[0.08] leading-none font-extrabold ${
-                    compactS6 ? 'top-2 text-[88px]' : 'top-4 text-[118px]'
+                  className={`pointer-events-none font-display tabular-nums absolute right-5 text-[#2F6F6B]/[0.08] leading-none font-extrabold ${
+                    useIntegratedS6 || compactS6 ? 'top-2 text-[76px]' : 'top-4 text-[118px]'
                   }`}
                 >
                   0{idx + 1}
                 </span>
 
-                <div className={`flex items-center justify-between gap-2 ${hasSideImageSplit ? 'shrink-0' : ''}`}>
-                  <div
-                    className={`flex items-center justify-center rounded-[20px] bg-[#2F6F6B]/12 text-[#2F6F6B] ${
-                      compactS6 ? 'h-[72px] w-[72px]' : 'h-24 w-24'
-                    }`}
-                  >
-                    <CardIcon className={compactS6 ? 'h-12 w-12' : 'h-[72px] w-[72px]'} strokeWidth={1.75} />
-                  </div>
-                  {!hasSideImageSplit && renderCardDragHandle(card.id, idx)}
-                </div>
+                {useIntegratedS6 && showColImage ? (
+                  <>
+                    <div className="relative z-10 flex items-center gap-3.5">
+                      <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-[16px] bg-[#2F6F6B]/12 text-[#2F6F6B]">
+                        <CardIcon className="h-8 w-8" strokeWidth={1.75} />
+                      </div>
+                      <h3 className="font-display min-w-0 flex-1 text-[38px] leading-[1.12] font-extrabold text-[#2F6F6B]">
+                        {renderEditable(
+                          `card:${card.id}:title`,
+                          card.title,
+                          FIELD_CHAR_LIMITS.cardTitle,
+                          (p, f) => commitCardField(cards, idx, 'title', p, f)
+                        )}
+                      </h3>
+                      {renderCardDragHandle(card.id, idx)}
+                    </div>
 
-                <div className={`flex flex-1 flex-col justify-center ${compactS6 ? 'py-1' : 'my-auto py-4'}`}>
-                  <div className="flex items-center justify-between gap-2">
-                    <h3 className="font-display text-[44px] leading-[1.15] font-extrabold text-[#2F6F6B]">
+                    <div className="relative z-10 mt-2.5 flex min-h-0 flex-1 flex-col justify-center text-[34px] leading-[1.26] font-medium text-[#1F1A17]">
                       {renderEditable(
-                        `card:${card.id}:title`,
-                        card.title,
-                        FIELD_CHAR_LIMITS.cardTitle,
-                        (p, f) => commitCardField(cards, idx, 'title', p, f)
+                        `card:${card.id}:description`,
+                        card.description,
+                        FIELD_CHAR_LIMITS.cardDescription,
+                        (p, f) => commitCardField(cards, idx, 'description', p, f),
+                        {
+                          children: showExampleChips ? (
+                            <div className="flex flex-col gap-2">
+                              {chipParts.map((part, pIdx) => (
+                                <div
+                                  key={pIdx}
+                                  className="rounded-2xl border border-[#2F6F6B]/30 bg-[#2F6F6B]/[0.08] px-4 py-1.5 text-[34px] leading-[1.26] font-semibold text-[#1F1A17]"
+                                >
+                                  {part}
+                                </div>
+                              ))}
+                            </div>
+                          ) : undefined
+                        }
                       )}
-                    </h3>
-                    {hasSideImageSplit && renderCardDragHandle(card.id, idx)}
-                  </div>
-                  <div className={`${compactS6 ? 'mt-3' : 'mt-5'} text-[34px] leading-[1.36] font-medium text-[#1F1A17]`}>
-                    {renderEditable(
-                      `card:${card.id}:description`,
-                      card.description,
-                      FIELD_CHAR_LIMITS.cardDescription,
-                      (p, f) => commitCardField(cards, idx, 'description', p, f),
-                      {
-                        children: showExampleChips ? (
-                          <div className="flex flex-col gap-2.5">
-                            {chipParts.map((part, pIdx) => (
-                              <div
-                                key={pIdx}
-                                className={`rounded-2xl border border-[#2F6F6B]/30 bg-[#2F6F6B]/[0.08] px-5 ${
-                                  compactS6 ? 'py-2' : 'py-3'
-                                } text-[34px] leading-[1.32] font-semibold text-[#1F1A17]`}
-                              >
-                                {part}
-                              </div>
-                            ))}
-                          </div>
-                        ) : undefined
-                      }
-                    )}
-                  </div>
-                </div>
+                    </div>
+                  </>
+                ) : (
+                  <>
+                    <div className={`flex items-center justify-between gap-2 ${hasSideImageSplit ? 'shrink-0' : ''}`}>
+                      <div
+                        className={`flex items-center justify-center rounded-[20px] bg-[#2F6F6B]/12 text-[#2F6F6B] ${
+                          compactS6 ? 'h-[72px] w-[72px]' : 'h-24 w-24'
+                        }`}
+                      >
+                        <CardIcon className={compactS6 ? 'h-12 w-12' : 'h-[72px] w-[72px]'} strokeWidth={1.75} />
+                      </div>
+                      {!hasSideImageSplit && renderCardDragHandle(card.id, idx)}
+                    </div>
 
-                {!compactS6 && <div className="h-1" />}
+                    <div className={`flex flex-1 flex-col justify-center ${compactS6 ? 'py-1' : 'my-auto py-4'}`}>
+                      <div className="flex items-center justify-between gap-2">
+                        <h3 className="font-display text-[44px] leading-[1.15] font-extrabold text-[#2F6F6B]">
+                          {renderEditable(
+                            `card:${card.id}:title`,
+                            card.title,
+                            FIELD_CHAR_LIMITS.cardTitle,
+                            (p, f) => commitCardField(cards, idx, 'title', p, f)
+                          )}
+                        </h3>
+                        {hasSideImageSplit && renderCardDragHandle(card.id, idx)}
+                      </div>
+                      <div className={`${compactS6 ? 'mt-3' : 'mt-5'} text-[34px] leading-[1.36] font-medium text-[#1F1A17]`}>
+                        {renderEditable(
+                          `card:${card.id}:description`,
+                          card.description,
+                          FIELD_CHAR_LIMITS.cardDescription,
+                          (p, f) => commitCardField(cards, idx, 'description', p, f),
+                          {
+                            children: showExampleChips ? (
+                              <div className="flex flex-col gap-2.5">
+                                {chipParts.map((part, pIdx) => (
+                                  <div
+                                    key={pIdx}
+                                    className={`rounded-2xl border border-[#2F6F6B]/30 bg-[#2F6F6B]/[0.08] px-5 ${
+                                      compactS6 ? 'py-2' : 'py-3'
+                                    } text-[34px] leading-[1.32] font-semibold text-[#1F1A17]`}
+                                  >
+                                    {part}
+                                  </div>
+                                ))}
+                              </div>
+                            ) : undefined
+                          }
+                        )}
+                      </div>
+                    </div>
+
+                    {!compactS6 && <div className="h-1" />}
+                  </>
+                )}
               </Reveal>
+            );
+
+            if (!useIntegratedS6) {
+              return cardElement;
+            }
+
+            return (
+              <div
+                key={card.id}
+                style={{ gap: gapY6 }}
+                className="flex min-h-0 flex-col items-stretch"
+              >
+                {showColImage && frameSpec && (
+                  <Reveal
+                    effect="float-in"
+                    enterY={activePairEffect === 'tone-morph' ? 0 : undefined}
+                    durationSec={activePairEffect === 'tone-morph' ? 0.3 : undefined}
+                    disabled={reduceMotion}
+                    speed="medium"
+                    staggerIndex={0}
+                    visible={isEditing || step >= frameSpec.revealStep}
+                    dimWhenHidden={true}
+                    style={{ height: frameSpec.height }}
+                    className="w-full shrink-0"
+                  >
+                    {renderIntegratedImageFrame(
+                      frameSpec,
+                      idx,
+                      idx === 0
+                        ? 'âm nhạc dân gian đương đại kết nối người trẻ'
+                        : idx === 1
+                          ? 'Việt phục, áo dài và điện ảnh lịch sử Việt Nam'
+                          : 'văn hóa dân tộc lan tỏa tích cực trên mạng xã hội',
+                      false,
+                      resolvedSlotId
+                    )}
+                  </Reveal>
+                )}
+                {cardElement}
+              </div>
             );
           })}
         </div>
       </div>
     );
+
+    return useIntegratedS6 ? s6Inner : wrapWithImageLayout(s6Inner);
   }
 
-  // SLIDE 7 — Mặt "Lực cản": Nguy cơ phai nhạt & lệch chuẩn (3 thẻ tông chiều tà + ô cảnh báo to ở dưới)
+  // SLIDE 7 — Mặt "Lực cản": Nguy cơ phai nhạt & lệch chuẩn (3 cột 560px khớp Bệ phóng: thẻ chữ ở trên + khe 32px + khung ảnh 560×300 ở dưới)
   if (slide === 7) {
     const cards = def.cards ?? [];
     const s7Icons = [MessageSquareWarning, EyeOff, ShieldAlert];
+    const layout7 = customImageLayout;
+    const useIntegratedS7 = Boolean(isIntegratedCustomLayout && layout7 && cards.length <= 3);
     const titlePx = getAdaptiveTitlePx(def.title, hasSideImageSplit);
     const compactS7 = hasSideImageSplit || hasBottomImageStrip;
+    const marginX = layout7?.marginX ?? 80;
+    const gapX7 = layout7?.gapX ?? 40;
+    const gapY7 = layout7?.gapY ?? 32;
+
     const warningLine =
       def.bottomLine?.trim() ||
       cards
@@ -1540,13 +2032,16 @@ const SlideContentInner: React.FC<{
 
     const driftActive = Boolean(!reduceMotion && isProjector && live.slide === 7);
 
-    return wrapWithImageLayout(
+    const s7Inner = (
       <div
-        className={`relative flex h-full flex-col justify-between px-[80px] pt-[56px] pb-[84px] ${
-          compactS7 ? 'gap-4' : 'gap-6'
+        style={useIntegratedS7 ? { paddingLeft: marginX, paddingRight: marginX } : undefined}
+        className={`relative flex h-full flex-col justify-between ${
+          useIntegratedS7
+            ? 'gap-3 pt-[44px] pb-[84px]'
+            : `px-[80px] pt-[56px] pb-[84px] ${compactS7 ? 'gap-4' : 'gap-6'}`
         }`}
       >
-        {/* Rồng đỏ và mây cuộn trôi chậm ngang <= 12px sau thẻ */}
+        {/* Rồng đỏ và mây cuộn trôi chậm ngang <= 12px dưới nội dung & ảnh */}
         <div
           className={`pointer-events-none absolute top-14 right-[80px] z-0 opacity-[0.18] ${
             driftActive ? 'animate-decor-drift-slow' : ''
@@ -1577,27 +2072,39 @@ const SlideContentInner: React.FC<{
           />
           <h2
             style={{ fontSize: titlePx }}
-            className="font-display mt-2.5 leading-[1.08] font-extrabold text-[#B3261E]"
+            className="font-display mt-2 leading-[1.08] font-extrabold text-[#B3261E]"
           >
             {renderEditable('title', def.title, FIELD_CHAR_LIMITS.title, (p, f) => commitField('title', p, f))}
           </h2>
-          <BrushUnderline color="#B3261E" className="mt-2.5 w-96" draw={!reduceMotion && isProjector} />
+          <BrushUnderline color="#B3261E" className="mt-2 w-96" draw={!reduceMotion && isProjector} />
         </div>
 
         <div
-          className={`relative z-10 grid flex-1 items-stretch ${
-            hasSideImageSplit
-              ? 'grid-cols-1 gap-4'
-              : `gap-8 ${cards.length === 2 ? 'grid-cols-2' : 'grid-cols-3'}`
+          style={useIntegratedS7 ? { gap: gapX7 } : undefined}
+          className={`relative z-10 grid min-h-0 flex-1 items-stretch ${
+            useIntegratedS7
+              ? cards.length === 2
+                ? 'grid-cols-2'
+                : 'grid-cols-3'
+              : hasSideImageSplit
+                ? 'grid-cols-1 gap-4'
+                : `gap-8 ${cards.length === 2 ? 'grid-cols-2' : 'grid-cols-3'}`
           }`}
         >
           {cards.map((card, idx) => {
             const isCardSelected =
               isEditing && selectedElement?.kind === 'card' && selectedElement.cardId === card.id;
             const CardIcon = s7Icons[idx % s7Icons.length];
-            const bodyPx = getAdaptiveBodyPx(card.description);
+            const bodyPx = Math.max(34, getAdaptiveBodyPx(card.description));
+            const frameSpec = useIntegratedS7
+              ? layout7?.frames.find((f) => f.colIndex === idx)
+              : undefined;
+            const resolvedSlotId = frameSpec ? resolveIntegratedSlotId(frameSpec, idx) : undefined;
+            const showColImage =
+              Boolean(frameSpec && resolvedSlotId) &&
+              (isEditing || Boolean(resolvedSlotId && assets[resolvedSlotId]?.dataUrl));
 
-            return (
+            const cardNode = (
               <motion.div
                 key={card.id}
                 variants={{
@@ -1631,7 +2138,7 @@ const SlideContentInner: React.FC<{
                         }
                       : { scale: 1, x: 0, y: 0, opacity: 1 }
                 }}
-                className="flex h-full"
+                className="flex min-h-0 flex-1"
               >
                 <Reveal
                   layoutId={card.layoutId ? lid(card.layoutId) : undefined}
@@ -1655,95 +2162,186 @@ const SlideContentInner: React.FC<{
                       : undefined
                   }
                   data-overflow-guard="true"
-                  className={`relative flex w-full overflow-hidden rounded-[24px] border border-[#B3261E]/60 bg-[#FBF8F1]/92 shadow-[0_14px_34px_rgba(31,26,23,0.08)] transition-colors duration-700 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none ${
-                    hasSideImageSplit
-                      ? 'flex-row items-center gap-6 py-4 pr-7 pl-9'
-                      : compactS7
-                        ? 'flex-col justify-between py-4 pr-7 pl-10'
-                        : 'flex-col justify-between py-7 pr-8 pl-11'
+                  className={`relative flex w-full min-h-0 flex-1 overflow-hidden rounded-[24px] border border-[#B3261E]/60 bg-[#FBF8F1]/92 shadow-[0_14px_34px_rgba(31,26,23,0.08)] transition-colors duration-700 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none ${
+                    useIntegratedS7
+                      ? showColImage
+                        ? 'flex-col justify-between py-4 pr-6 pl-8'
+                        : 'flex-col justify-center gap-4 py-6 pr-8 pl-10'
+                      : hasSideImageSplit
+                        ? 'flex-row items-center gap-6 py-4 pr-7 pl-9'
+                        : compactS7
+                          ? 'flex-col justify-between py-4 pr-7 pl-10'
+                          : 'flex-col justify-between py-7 pr-8 pl-11'
                   } ${isCardSelected ? 'ring-4 ring-[#C8963E]' : ''}`}
                 >
-                {renderCardResizeHandles(card.id)}
-                <div aria-hidden="true" className="pointer-events-none absolute inset-y-0 left-0 w-[10px] bg-[#B3261E]" />
-                <span
-                  aria-hidden="true"
-                  className={`pointer-events-none font-display tabular-nums absolute right-6 leading-none font-extrabold text-[#B3261E]/[0.08] ${
-                    compactS7 ? 'top-2 text-[84px]' : 'top-4 text-[118px]'
-                  }`}
-                >
-                  0{idx + 1}
-                </span>
-
-                <div className={`flex items-center justify-between gap-2 ${hasSideImageSplit ? 'shrink-0' : ''}`}>
-                  <div
-                    className={`flex items-center justify-center rounded-[20px] bg-[#B3261E]/12 text-[#B3261E] ${
-                      compactS7 ? 'h-[72px] w-[72px]' : 'h-24 w-24'
+                  {renderCardResizeHandles(card.id)}
+                  <div aria-hidden="true" className="pointer-events-none absolute inset-y-0 left-0 w-[10px] bg-[#B3261E]" />
+                  <span
+                    aria-hidden="true"
+                    className={`pointer-events-none font-display tabular-nums absolute right-5 leading-none font-extrabold text-[#B3261E]/[0.08] ${
+                      useIntegratedS7 || compactS7 ? 'top-2 text-[74px]' : 'top-4 text-[118px]'
                     }`}
                   >
-                    <CardIcon className={compactS7 ? 'h-12 w-12' : 'h-[72px] w-[72px]'} strokeWidth={1.75} />
-                  </div>
-                  {!hasSideImageSplit && renderCardDragHandle(card.id, idx)}
-                </div>
+                    0{idx + 1}
+                  </span>
 
-                <div className={`flex flex-1 flex-col justify-center ${compactS7 ? 'py-1' : 'my-auto py-3'}`}>
-                  <div className="flex items-center justify-between gap-2">
-                    <h3 className="font-display text-[44px] leading-[1.15] font-extrabold text-[#B3261E]">
-                      {renderEditable(
-                        `card:${card.id}:title`,
-                        card.title,
-                        FIELD_CHAR_LIMITS.cardTitle,
-                        (p, f) => commitCardField(cards, idx, 'title', p, f)
-                      )}
-                    </h3>
-                    {hasSideImageSplit && renderCardDragHandle(card.id, idx)}
-                  </div>
-                  <div
-                    style={{ fontSize: bodyPx }}
-                    className={`${compactS7 ? 'mt-2' : 'mt-4'} leading-[1.38] font-medium text-[#1F1A17]`}
-                  >
-                    {renderEditable(
-                      `card:${card.id}:description`,
-                      card.description,
-                      FIELD_CHAR_LIMITS.cardDescription,
-                      (p, f) => commitCardField(cards, idx, 'description', p, f)
-                    )}
-                  </div>
-                </div>
+                  {useIntegratedS7 ? (
+                    <>
+                      <div className="relative z-10 flex items-center gap-3.5">
+                        <div className="flex h-[52px] w-[52px] shrink-0 items-center justify-center rounded-[15px] bg-[#B3261E]/12 text-[#B3261E]">
+                          <CardIcon className="h-7 w-7" strokeWidth={1.75} />
+                        </div>
+                        <h3 className="font-display min-w-0 flex-1 text-[38px] leading-[1.1] font-extrabold text-[#B3261E]">
+                          {renderEditable(
+                            `card:${card.id}:title`,
+                            card.title,
+                            FIELD_CHAR_LIMITS.cardTitle,
+                            (p, f) => commitCardField(cards, idx, 'title', p, f)
+                          )}
+                        </h3>
+                        {renderCardDragHandle(card.id, idx)}
+                      </div>
 
-                {!compactS7 && <div className="h-1" />}
+                      <div
+                        style={{ fontSize: bodyPx }}
+                        className="relative z-10 mt-2.5 flex min-h-0 flex-1 items-center leading-[1.3] font-medium text-[#1F1A17]"
+                      >
+                        {renderEditable(
+                          `card:${card.id}:description`,
+                          card.description,
+                          FIELD_CHAR_LIMITS.cardDescription,
+                          (p, f) => commitCardField(cards, idx, 'description', p, f)
+                        )}
+                      </div>
+                    </>
+                  ) : (
+                    <>
+                      <div className={`flex items-center justify-between gap-2 ${hasSideImageSplit ? 'shrink-0' : ''}`}>
+                        <div
+                          className={`flex items-center justify-center rounded-[20px] bg-[#B3261E]/12 text-[#B3261E] ${
+                            compactS7 ? 'h-[72px] w-[72px]' : 'h-24 w-24'
+                          }`}
+                        >
+                          <CardIcon className={compactS7 ? 'h-12 w-12' : 'h-[72px] w-[72px]'} strokeWidth={1.75} />
+                        </div>
+                        {!hasSideImageSplit && renderCardDragHandle(card.id, idx)}
+                      </div>
+
+                      <div className={`flex flex-1 flex-col justify-center ${compactS7 ? 'py-1' : 'my-auto py-3'}`}>
+                        <div className="flex items-center justify-between gap-2">
+                          <h3 className="font-display text-[44px] leading-[1.15] font-extrabold text-[#B3261E]">
+                            {renderEditable(
+                              `card:${card.id}:title`,
+                              card.title,
+                              FIELD_CHAR_LIMITS.cardTitle,
+                              (p, f) => commitCardField(cards, idx, 'title', p, f)
+                            )}
+                          </h3>
+                          {hasSideImageSplit && renderCardDragHandle(card.id, idx)}
+                        </div>
+                        <div
+                          style={{ fontSize: bodyPx }}
+                          className={`${compactS7 ? 'mt-2' : 'mt-4'} leading-[1.38] font-medium text-[#1F1A17]`}
+                        >
+                          {renderEditable(
+                            `card:${card.id}:description`,
+                            card.description,
+                            FIELD_CHAR_LIMITS.cardDescription,
+                            (p, f) => commitCardField(cards, idx, 'description', p, f)
+                          )}
+                        </div>
+                      </div>
+
+                      {!compactS7 && <div className="h-1" />}
+                    </>
+                  )}
                 </Reveal>
               </motion.div>
+            );
+
+            if (!useIntegratedS7) {
+              return cardNode;
+            }
+
+            return (
+              <div
+                key={card.id}
+                style={{ gap: gapY7 }}
+                className="flex min-h-0 flex-col items-stretch"
+              >
+                {cardNode}
+                {showColImage && frameSpec && (
+                  <Reveal
+                    effect="float-in"
+                    enterY={activePairEffect === 'tone-morph' ? 0 : undefined}
+                    durationSec={activePairEffect === 'tone-morph' ? 0.3 : undefined}
+                    disabled={reduceMotion}
+                    speed="medium"
+                    staggerIndex={0}
+                    visible={isEditing || step >= frameSpec.revealStep}
+                    dimWhenHidden={true}
+                    style={{ height: frameSpec.height }}
+                    className="w-full shrink-0"
+                  >
+                    {renderIntegratedImageFrame(
+                      frameSpec,
+                      idx,
+                      idx === 0
+                        ? 'dẫn chứng thực tế về ngôn ngữ mạng thiếu chuẩn mực'
+                        : idx === 1
+                          ? 'dẫn chứng sáng tạo phản cảm, lệch chuẩn văn hóa'
+                          : 'dẫn chứng tin giả, thông tin sai lệch về lịch sử – văn hóa',
+                      true,
+                      resolvedSlotId
+                    )}
+                  </Reveal>
+                )}
+              </div>
             );
           })}
         </div>
 
         {/* Ô cảnh báo to ở dưới */}
         <div
-          className={`relative z-10 flex shrink-0 items-center gap-6 rounded-[24px] border-2 border-[#B3261E]/70 bg-[#B3261E]/[0.10] px-9 shadow-xs ${
-            compactS7 ? 'py-3' : 'py-4'
+          className={`relative z-10 flex shrink-0 items-center gap-5 rounded-[22px] border-2 border-[#B3261E]/70 bg-[#B3261E]/[0.10] px-7 shadow-xs ${
+            useIntegratedS7 ? 'py-2' : compactS7 ? 'py-3' : 'py-4'
           }`}
         >
-          <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl bg-[#B3261E] text-[#F6EEDC]">
-            <AlertTriangle className="h-9 w-9" strokeWidth={2.2} />
+          <div
+            className={`flex shrink-0 items-center justify-center rounded-2xl bg-[#B3261E] text-[#F6EEDC] ${
+              useIntegratedS7 ? 'h-10 w-10' : 'h-14 w-14'
+            }`}
+          >
+            <AlertTriangle className={useIntegratedS7 ? 'h-6 w-6' : 'h-9 w-9'} strokeWidth={2.2} />
           </div>
-          <div className="text-[32px] leading-snug font-extrabold text-[#7C1D16]">
+          <div className={`${useIntegratedS7 ? 'text-[27px]' : 'text-[32px]'} leading-snug font-extrabold text-[#7C1D16]`}>
             {warningLine}
           </div>
         </div>
       </div>
     );
+
+    return useIntegratedS7 ? s7Inner : wrapWithImageLayout(s7Inner);
   }
 
-  // SLIDE 8 — Định hướng hành động cho người trẻ (2 cột A | B + dải "Gia đình và nhà trường đồng hành")
+  // SLIDE 8 — Định hướng hành động cho người trẻ (2 cột A | B ~840px, mỗi cột có ảnh tối đa 840×400 ở trên + tiêu đề 44px + nội dung 36-40px)
   if (slide === 8) {
     const cols = def.cards ?? [];
+    const layout8 = customImageLayout;
+    const useIntegratedS8 = Boolean(isIntegratedCustomLayout && layout8);
     const titlePx = getAdaptiveTitlePx(def.title, hasSideImageSplit);
     const compactS8 = hasBottomImageStrip || hasSideImageSplit;
+    const marginX = layout8?.marginX ?? 80;
+    const gapX8 = layout8?.gapX ?? 80;
+    const gapY8 = layout8?.gapY ?? 16;
 
-    return wrapWithImageLayout(
+    const s8Inner = (
       <div
-        className={`relative flex h-full flex-col justify-between px-[80px] pt-[56px] pb-[84px] ${
-          compactS8 ? 'gap-3' : 'gap-4'
+        style={useIntegratedS8 ? { paddingLeft: marginX, paddingRight: marginX } : undefined}
+        className={`relative flex h-full flex-col justify-between ${
+          useIntegratedS8
+            ? 'gap-4 pt-[44px] pb-[84px]'
+            : `px-[80px] pt-[56px] pb-[84px] ${compactS8 ? 'gap-3' : 'gap-4'}`
         }`}
       >
         <div className="pointer-events-none absolute top-10 right-24 opacity-[0.12]" aria-hidden="true">
@@ -1767,16 +2365,21 @@ const SlideContentInner: React.FC<{
           />
           <h2
             style={{ fontSize: titlePx }}
-            className="font-display mt-2.5 leading-[1.08] font-extrabold text-[#1F1A17]"
+            className="font-display mt-2 leading-[1.08] font-extrabold text-[#1F1A17]"
           >
             {renderEditable('title', def.title, FIELD_CHAR_LIMITS.title, (p, f) => commitField('title', p, f))}
           </h2>
-          <BrushUnderline className="mt-2.5 w-96" draw={!reduceMotion && isProjector} />
+          <BrushUnderline className="mt-2 w-96" draw={!reduceMotion && isProjector} />
         </div>
 
         <div
-          className={`relative z-10 grid flex-1 items-stretch ${
-            hasSideImageSplit ? 'grid-cols-1 gap-4' : 'grid-cols-2 gap-28'
+          style={useIntegratedS8 ? { gap: gapX8 } : undefined}
+          className={`relative z-10 grid min-h-0 flex-1 items-stretch ${
+            useIntegratedS8
+              ? 'grid-cols-2'
+              : hasSideImageSplit
+                ? 'grid-cols-1 gap-4'
+                : 'grid-cols-2 gap-28'
           }`}
         >
           {!hasSideImageSplit && (
@@ -1794,7 +2397,13 @@ const SlideContentInner: React.FC<{
             const ColIcon = isA ? Filter : Video;
             const isCardSelected =
               isEditing && selectedElement?.kind === 'card' && selectedElement.cardId === col.id;
-            const bodyPx = getAdaptiveBodyPx(col.description);
+            const bodyPx = Math.max(36, getAdaptiveBodyPx(col.description));
+            const frameSpec = useIntegratedS8
+              ? layout8?.frames.find((f) => f.colIndex === idx)
+              : undefined;
+            const showColImage =
+              Boolean(frameSpec) &&
+              (isEditing || Boolean(frameSpec && assets[frameSpec.slotId]?.dataUrl));
 
             return (
               <motion.div
@@ -1823,7 +2432,7 @@ const SlideContentInner: React.FC<{
                         }
                       : { scale: 1, x: 0, opacity: 1 }
                 }}
-                className="flex h-full"
+                className="flex h-full min-h-0"
               >
                 <Reveal
                   layoutId={col.layoutId ? lid(col.layoutId) : undefined}
@@ -1845,76 +2454,169 @@ const SlideContentInner: React.FC<{
                       : undefined
                   }
                   data-overflow-guard="true"
-                  className={`relative flex w-full flex-col justify-center overflow-hidden rounded-[24px] border bg-[#FBF8F1]/92 shadow-[0_14px_34px_rgba(31,26,23,0.08)] ${
-                    compactS8 ? 'py-4 pr-7 pl-9' : 'py-8 pr-10 pl-12'
+                  className={`relative flex w-full min-h-0 flex-col overflow-hidden rounded-[24px] border bg-[#FBF8F1]/92 shadow-[0_14px_34px_rgba(31,26,23,0.08)] ${
+                    useIntegratedS8
+                      ? showColImage
+                        ? 'p-5 pl-7'
+                        : 'justify-center py-8 pr-10 pl-12'
+                      : compactS8
+                        ? 'justify-center py-4 pr-7 pl-9'
+                        : 'justify-center py-8 pr-10 pl-12'
                   } ${
                     isA ? 'border-[#2F6F6B]/65' : 'border-[#B3261E]/65'
                   } ${isCardSelected ? 'ring-4 ring-[#C8963E]' : ''}`}
                 >
-                {renderCardResizeHandles(col.id)}
-                <div
-                  aria-hidden="true"
-                  className={`pointer-events-none absolute inset-y-0 left-0 w-[10px] ${
-                    isA ? 'bg-[#2F6F6B]' : 'bg-[#B3261E]'
-                  }`}
-                />
-                <div className="flex items-center justify-between gap-4">
+                  {renderCardResizeHandles(col.id)}
                   <div
-                    className={`flex items-center justify-center rounded-[20px] ${
-                      compactS8 ? 'h-[72px] w-[72px]' : 'h-24 w-24'
-                    } ${
-                      isA ? 'bg-[#2F6F6B]/12 text-[#2F6F6B]' : 'bg-[#B3261E]/12 text-[#B3261E]'
+                    aria-hidden="true"
+                    className={`pointer-events-none absolute inset-y-0 left-0 w-[10px] ${
+                      isA ? 'bg-[#2F6F6B]' : 'bg-[#B3261E]'
                     }`}
-                  >
-                    <ColIcon className={compactS8 ? 'h-12 w-12' : 'h-[72px] w-[72px]'} strokeWidth={1.75} />
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <span
-                      className={`text-[24px] font-extrabold tracking-wide uppercase ${
-                        isA ? 'text-[#2F6F6B]' : 'text-[#B3261E]'
-                      }`}
-                    >
-                      {isA ? 'Định hướng A' : 'Định hướng B'}
-                    </span>
-                    {renderCardDragHandle(col.id, idx)}
-                  </div>
-                </div>
+                  />
 
-                <h3
-                  className={`font-display ${compactS8 ? 'mt-3' : 'mt-6'} text-[46px] leading-[1.14] font-extrabold ${
-                    isA ? 'text-[#2F6F6B]' : 'text-[#B3261E]'
-                  }`}
-                >
-                  {renderEditable(
-                    `card:${col.id}:title`,
-                    col.title,
-                    FIELD_CHAR_LIMITS.cardTitle,
-                    (p, f) => commitCardField(cols, idx, 'title', p, f)
+                  {useIntegratedS8 && frameSpec ? (
+                    <Slide8ColumnFrame
+                      defaultHeight={frameSpec.height}
+                      minHeight={frameSpec.minHeight ?? 360}
+                      hasImageBox={showColImage}
+                      titleText={col.title}
+                      descText={col.description}
+                      renderContent={(imgHeightPx) => (
+                        <div style={{ gap: gapY8 }} className="flex min-h-0 flex-1 flex-col">
+                          {showColImage && (
+                            <div
+                              style={{ height: imgHeightPx }}
+                              className="w-full shrink-0"
+                            >
+                              {renderIntegratedImageFrame(
+                                frameSpec,
+                                idx,
+                                isA
+                                  ? 'bộ lọc văn hóa và tư duy phản biện trước trào lưu mạng'
+                                  : 'người trẻ sáng tạo video, podcast, nội dung số văn hóa',
+                                true
+                              )}
+                            </div>
+                          )}
+
+                          <div
+                            className={`flex min-h-0 flex-1 flex-col ${
+                              showColImage ? 'justify-center px-1' : 'justify-center'
+                            }`}
+                          >
+                            <div className="flex items-center justify-between gap-3">
+                              <div className="flex items-center gap-3">
+                                <div
+                                  className={`flex items-center justify-center rounded-[16px] ${
+                                    showColImage ? 'h-12 w-12' : 'h-20 w-20 rounded-[20px]'
+                                  } ${
+                                    isA ? 'bg-[#2F6F6B]/12 text-[#2F6F6B]' : 'bg-[#B3261E]/12 text-[#B3261E]'
+                                  }`}
+                                >
+                                  <ColIcon
+                                    className={showColImage ? 'h-7 w-7' : 'h-12 w-12'}
+                                    strokeWidth={1.75}
+                                  />
+                                </div>
+                                <span
+                                  className={`text-[24px] font-extrabold tracking-wide uppercase ${
+                                    isA ? 'text-[#2F6F6B]' : 'text-[#B3261E]'
+                                  }`}
+                                >
+                                  {isA ? 'Định hướng A' : 'Định hướng B'}
+                                </span>
+                              </div>
+                              {renderCardDragHandle(col.id, idx)}
+                            </div>
+
+                            <h3
+                              className={`font-display ${
+                                showColImage ? 'mt-2.5' : 'mt-5'
+                              } text-[44px] leading-[1.12] font-extrabold ${
+                                isA ? 'text-[#2F6F6B]' : 'text-[#B3261E]'
+                              }`}
+                            >
+                              {renderEditable(
+                                `card:${col.id}:title`,
+                                col.title,
+                                FIELD_CHAR_LIMITS.cardTitle,
+                                (p, f) => commitCardField(cols, idx, 'title', p, f)
+                              )}
+                            </h3>
+
+                            <div
+                              style={{ fontSize: bodyPx }}
+                              className={`${showColImage ? 'mt-2.5' : 'mt-4'} leading-[1.35] font-medium text-[#1F1A17]`}
+                            >
+                              {renderEditable(
+                                `card:${col.id}:description`,
+                                col.description,
+                                FIELD_CHAR_LIMITS.cardDescription,
+                                (p, f) => commitCardField(cols, idx, 'description', p, f)
+                              )}
+                            </div>
+                          </div>
+                        </div>
+                      )}
+                    />
+                  ) : (
+                    <>
+                      <div className="flex items-center justify-between gap-4">
+                        <div
+                          className={`flex items-center justify-center rounded-[20px] ${
+                            compactS8 ? 'h-[72px] w-[72px]' : 'h-24 w-24'
+                          } ${
+                            isA ? 'bg-[#2F6F6B]/12 text-[#2F6F6B]' : 'bg-[#B3261E]/12 text-[#B3261E]'
+                          }`}
+                        >
+                          <ColIcon className={compactS8 ? 'h-12 w-12' : 'h-[72px] w-[72px]'} strokeWidth={1.75} />
+                        </div>
+                        <div className="flex items-center gap-2">
+                          <span
+                            className={`text-[24px] font-extrabold tracking-wide uppercase ${
+                              isA ? 'text-[#2F6F6B]' : 'text-[#B3261E]'
+                            }`}
+                          >
+                            {isA ? 'Định hướng A' : 'Định hướng B'}
+                          </span>
+                          {renderCardDragHandle(col.id, idx)}
+                        </div>
+                      </div>
+
+                      <h3
+                        className={`font-display ${compactS8 ? 'mt-3' : 'mt-6'} text-[44px] leading-[1.14] font-extrabold ${
+                          isA ? 'text-[#2F6F6B]' : 'text-[#B3261E]'
+                        }`}
+                      >
+                        {renderEditable(
+                          `card:${col.id}:title`,
+                          col.title,
+                          FIELD_CHAR_LIMITS.cardTitle,
+                          (p, f) => commitCardField(cols, idx, 'title', p, f)
+                        )}
+                      </h3>
+                      <div
+                        style={{ fontSize: bodyPx }}
+                        className={`${compactS8 ? 'mt-3' : 'mt-5'} leading-[1.38] font-medium text-[#1F1A17]`}
+                      >
+                        {renderEditable(
+                          `card:${col.id}:description`,
+                          col.description,
+                          FIELD_CHAR_LIMITS.cardDescription,
+                          (p, f) => commitCardField(cols, idx, 'description', p, f)
+                        )}
+                      </div>
+                    </>
                   )}
-                </h3>
-                <div
-                  style={{ fontSize: compactS8 ? bodyPx : Math.max(36, bodyPx) }}
-                  className={`${compactS8 ? 'mt-3' : 'mt-5'} leading-[1.38] font-medium text-[#1F1A17]`}
-                >
-                  {renderEditable(
-                    `card:${col.id}:description`,
-                    col.description,
-                    FIELD_CHAR_LIMITS.cardDescription,
-                    (p, f) => commitCardField(cols, idx, 'description', p, f)
-                  )}
-                </div>
                 </Reveal>
               </motion.div>
             );
           })}
         </div>
-
-        <DecorSpaceStrip
-          id="daiHoaVan2"
-          className="relative z-10 h-[34px] w-full shrink-0 opacity-85"
-        />
       </div>
     );
+
+    return useIntegratedS8 ? s8Inner : wrapWithImageLayout(s8Inner);
   }
 
   // SLIDE 9 — Từ nhận thức đến hành động: 4 việc làm ngay (lưới 2×2 đều nhau, số thứ tự lớn, chữ >= 36px)
@@ -2200,7 +2902,122 @@ const SlideContentInner: React.FC<{
     );
   }
 
-  // SLIDE 11 — Ý nghĩa thuyết trình & Kết thúc (1: Ý nghĩa, 2: Thông điệp, 3-5: 3 từ khóa, bước 5 kèm Nguồn ảnh)
+  // SLIDE 11 — Kết quả Khảo sát 2: Cam kết hành động (CHỈ hiển thị biểu đồ & tổng kết, KHÔNG có QR)
+  if (slide === 11) {
+    const r2Visible = filterVisibleResponses(
+      responses,
+      2,
+      live.rehearsalMode,
+      live.round2ClearedAt
+    );
+    const r2Agg = aggregateRound2(r2Visible);
+    const r2Sorted = sortChartDataDesc(r2Agg.actions);
+    const animateCharts = isProjector && Boolean(effects.chartGrow) && !reduceMotion;
+    const titlePx = getAdaptiveTitlePx(def.title, hasSideImageSplit);
+    const chartTitle = def.chartTitle11 ?? 'Cam kết hành động tuần này';
+    const commitPrefix = def.commitSummaryPrefix11 ?? 'Cả lớp cùng cam kết';
+    const summaryText =
+      def.bottomLine?.trim() ||
+      (r2Agg.totalRespondents > 0
+        ? `${commitPrefix}: ${r2Agg.totalActionsCommitted} lượt cam kết hành động từ ${r2Agg.totalRespondents}/${live.classSize} bạn.`
+        : `${commitPrefix}: Số liệu cam kết tuần này của lớp sẽ cập nhật tại đây.`);
+
+    return wrapWithImageLayout(
+      <div className="flex h-full flex-col justify-between gap-3 px-[68px] pt-[46px] pb-[78px]">
+        <div className="flex shrink-0 items-center justify-between gap-6">
+          <div>
+            <RedSealStamp
+              label={renderEditable(
+                'sealLabel',
+                def.sealLabel,
+                FIELD_CHAR_LIMITS.sealLabel,
+                (p, f) => commitField('sealLabel', p, f),
+                { singleLine: true, allowFormat: false }
+              )}
+            />
+            <h2
+              style={{ fontSize: titlePx }}
+              className="font-display mt-1.5 leading-[1.08] font-extrabold text-[#1F1A17]"
+            >
+              {renderEditable('title', def.title, FIELD_CHAR_LIMITS.title, (p, f) => commitField('title', p, f))}
+            </h2>
+          </div>
+
+          <div className="tabular-nums shrink-0 rounded-[20px] bg-[#B3261E] px-7 py-3.5 text-[32px] font-bold text-[#F6EEDC] shadow-md">
+            Đã có {r2Agg.totalRespondents} bạn cam kết
+          </div>
+        </div>
+
+        <DecorSpaceStrip id="dongSon4" color="#C8963E" className="h-[26px] w-full shrink-0 opacity-55" />
+
+        {isViewer && r2Agg.totalRespondents === 0 ? (
+          <div
+            data-testid="viewer-empty-results-r2"
+            className="flex flex-1 flex-col items-center justify-center rounded-[24px] border-2 border-dashed border-[#C8963E]/60 bg-[#FBF8F1]/90 px-10 text-center"
+          >
+            <p className="font-display text-[54px] font-extrabold text-[#1F1A17]">
+              Chưa có kết quả
+            </p>
+            <p className="mt-3 text-[28px] font-medium text-[#1F1A17]/70">
+              Cam kết hành động tuần này sẽ hiển thị tại đây sau khi lớp tham gia khảo sát.
+            </p>
+          </div>
+        ) : (
+          <Reveal
+            effect="float-in"
+            disabled={reduceMotion}
+            speed="medium"
+            visible={step >= 1}
+            dimWhenHidden={true}
+            highlightIndex={1}
+            activeHighlight={highlight}
+            className="min-h-0 flex-1"
+          >
+            <HorizontalResultChart
+              title={chartTitle}
+              titleNode={renderEditable(
+                'chartTitle11',
+                chartTitle,
+                FIELD_CHAR_LIMITS.chartTitle,
+                (p, f) => commitField('chartTitle11', p, f),
+                { singleLine: true }
+              )}
+              data={r2Sorted}
+              titleFontSize={42}
+              fontSize={hasSideImageSplit ? 28 : 32}
+              numberFontSize={hasSideImageSplit ? 30 : 36}
+              animate={animateCharts}
+              visible={step >= 1}
+              staggerMs={staggerMs}
+              equalHeightRows
+              showCommitmentLabel
+            />
+          </Reveal>
+        )}
+
+        <Reveal
+          effect="float-in"
+          disabled={reduceMotion}
+          speed="medium"
+          visible={isViewer && r2Agg.totalRespondents === 0 ? true : step >= 2}
+          dimWhenHidden={!(isViewer && r2Agg.totalRespondents === 0)}
+          highlightIndex={2}
+          activeHighlight={highlight}
+          className="shrink-0"
+        >
+          <div className="flex items-center justify-between gap-4 rounded-[24px] border border-[#C8963E]/65 bg-[#2F6F6B] px-8 py-4 text-[30px] leading-snug font-bold text-[#F6EEDC] shadow-md">
+            <span>
+              {isViewer && r2Agg.totalRespondents === 0
+                ? 'Chưa có cam kết hành động.'
+                : summaryText}
+            </span>
+          </div>
+        </Reveal>
+      </div>
+    );
+  }
+
+  // SLIDE 12 — Ý nghĩa thuyết trình & Kết thúc (1: Ý nghĩa, 2: Thông điệp, 3-5: 3 từ khóa, bước 5 kèm Nguồn ảnh)
   const cards11 = def.cards ?? [];
   const credits = collectImageCredits(assets, ALLOWED_ASSET_SLOTS);
   const messageStep = Math.max(2, cards11.length + 1);
@@ -2568,7 +3385,7 @@ export const SlideCanvas: React.FC<SlideCanvasProps> = React.memo(
       }
     }, [live.slide, overrides, assets]);
 
-    const isDarkSlide = live.slide === 4 || live.slide === 11;
+    const isDarkSlide = live.slide === 4 || live.slide === 12;
     const tone: 'paper' | 'jade' | 'dusk' | 'dark' = isDarkSlide
       ? 'dark'
       : live.slide === 6
@@ -2625,7 +3442,10 @@ export const SlideCanvas: React.FC<SlideCanvasProps> = React.memo(
               : c.effect === 'return-drum' && c.dir === -1
                 ? 0.12
                 : 0;
-        const dur = Math.max(0.22, c.durationSec - delay);
+        const dur =
+          c.effect === 'tone-morph'
+            ? 0.3
+            : Math.max(0.22, c.durationSec - delay);
         return {
           opacity: 1,
           x: 0,
@@ -2661,7 +3481,7 @@ export const SlideCanvas: React.FC<SlideCanvasProps> = React.memo(
           case 'tone-morph':
             return {
               opacity: 0,
-              transition: { duration: 0.48, ease: MORPH_EASE }
+              transition: { duration: 0.3, ease: MORPH_EASE }
             };
           case 'merge-columns':
             return {
@@ -2731,7 +3551,7 @@ export const SlideCanvas: React.FC<SlideCanvasProps> = React.memo(
           depthY={5}
           className="pointer-events-none absolute inset-0"
         >
-          {live.slide !== 1 && live.slide !== 3 && live.slide !== 8 && live.slide !== 10 && live.slide !== 11 && (
+          {live.slide !== 1 && live.slide !== 3 && live.slide !== 8 && live.slide !== 10 && live.slide !== 12 && (
             <WaterWaveFooter dark={isDarkSlide} />
           )}
         </ParallaxLayer>

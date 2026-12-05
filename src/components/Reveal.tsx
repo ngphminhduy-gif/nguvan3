@@ -36,6 +36,8 @@ interface RevealProps {
   underlineColor?: string;
   /** Custom initial vertical offset in px (default 22 for stagger/float-in) */
   enterY?: number;
+  /** Optional explicit duration override in seconds */
+  durationSec?: number;
   /** Skip vertical entry jump so layoutId morphs smoothly in place */
   stationaryMorph?: boolean;
   className?: string;
@@ -57,6 +59,7 @@ export const Reveal: React.FC<RevealProps> = ({
   activeHighlight = 0,
   underlineColor = '#C8963E',
   enterY,
+  durationSec,
   stationaryMorph = false,
   className = '',
   style,
@@ -198,7 +201,7 @@ export const Reveal: React.FC<RevealProps> = ({
 
   const duration = reduceMotion
     ? MOTION_TOKENS.duration.reduced
-    : MOTION_TOKENS.duration[speed] ?? MOTION_TOKENS.duration.medium;
+    : (durationSec ?? MOTION_TOKENS.duration[speed] ?? MOTION_TOKENS.duration.medium);
 
   const highlightClass = isHighlighted
     ? 'relative z-20 ring-4 ring-[#C8963E] shadow-[0_18px_42px_rgba(200,150,62,0.34)]'
