@@ -73,11 +73,18 @@ export const Reveal: React.FC<RevealProps> = ({
     highlightIndex && activeHighlight > 0 && activeHighlight !== highlightIndex
   );
 
-  const hiddenOpacity = dimWhenHidden ? 0.14 : 0;
+  const hiddenOpacity = dimWhenHidden ? 0.16 : 0;
   const targetOpacity = !visible ? hiddenOpacity : isDimmedByHighlight ? 0.55 : 1;
 
-  const baseHiddenScale =
-    effect === 'zoom-pop' ? 0.9 : effect === 'flip-card' ? 0.94 : effect === 'stamp' ? 1.24 : 1;
+  const baseHiddenScale = dimWhenHidden
+    ? 0.98
+    : effect === 'zoom-pop'
+      ? 0.9
+      : effect === 'flip-card'
+        ? 0.94
+        : effect === 'stamp'
+          ? 1.24
+          : 1;
 
   const targetScale = !visible
     ? baseHiddenScale
@@ -87,11 +94,33 @@ export const Reveal: React.FC<RevealProps> = ({
         ? 0.99
         : 1;
 
+  const targetFilter = dimWhenHidden
+    ? !visible
+      ? 'grayscale(0.78)'
+      : 'grayscale(0)'
+    : undefined;
+
   const clampedStagger = Math.max(80, Math.min(120, staggerMs)) / 1000;
-  const delay = !reduceMotion && visible ? staggerIndex * clampedStagger : 0;
+  const delay = !reduceMotion && visible && staggerIndex > 0 ? staggerIndex * clampedStagger : 0;
 
   const getPose = (isVisible: boolean, baseOpacity: number) => {
     const sc = isVisible ? targetScale : baseHiddenScale;
+    const filterVal = dimWhenHidden
+      ? isVisible
+        ? 'grayscale(0)'
+        : 'grayscale(0.78)'
+      : undefined;
+
+    if (dimWhenHidden) {
+      return {
+        opacity: baseOpacity,
+        scale: sc,
+        x: 0,
+        y: 0,
+        ...(filterVal ? { filter: filterVal } : {})
+      };
+    }
+
     switch (effect) {
       case 'slide-from-left':
         return { opacity: baseOpacity, x: isVisible ? 0 : -42, scale: sc };
@@ -147,7 +176,7 @@ export const Reveal: React.FC<RevealProps> = ({
 
   const getInitial = () => {
     if (reduceMotion) {
-      return { opacity: targetOpacity };
+      return { opacity: targetOpacity, ...(targetFilter ? { filter: targetFilter } : {}) };
     }
     return getPose(false, visible ? 0 : hiddenOpacity);
   };
@@ -160,7 +189,8 @@ export const Reveal: React.FC<RevealProps> = ({
         x: 0,
         y: 0,
         scaleX: 1,
-        rotateX: 0
+        rotateX: 0,
+        ...(targetFilter ? { filter: targetFilter } : {})
       };
     }
     return getPose(visible, targetOpacity);
@@ -173,6 +203,7 @@ export const Reveal: React.FC<RevealProps> = ({
   const highlightClass = isHighlighted
     ? 'relative z-20 ring-4 ring-[#C8963E] shadow-[0_18px_42px_rgba(200,150,62,0.34)]'
     : '';
+  const ghostClass = !visible && dimWhenHidden ? '!shadow-none pointer-events-none' : !visible ? 'pointer-events-none' : '';
 
   const renderedChildren =
     effect === 'typewriter' && typeof children === 'string' ? (
@@ -226,7 +257,7 @@ export const Reveal: React.FC<RevealProps> = ({
               layout: { duration: MOTION_TOKENS.duration.slow, ease: MOTION_TOKENS.ease }
             }
       }
-      className={`${className} ${highlightClass} ${!visible ? 'pointer-events-none' : ''}`}
+      className={`${className} ${highlightClass} ${ghostClass}`}
       onClick={onClick}
       style={{
         transformOrigin: effect === 'wipe' || effect === 'typewriter' ? 'left center' : 'center center',
@@ -458,10 +489,19 @@ export const CountUpStat: React.FC<{
   target: number;
   decimals?: number;
   suffix?: string;
+  durationMs?: number;
   animate?: boolean;
   visible?: boolean;
   className?: string;
-}> = ({ target, decimals = 0, suffix = '', animate = true, visible = true, className = '' }) => {
+}> = ({
+  target,
+  decimals = 0,
+  suffix = '',
+  durationMs = MOTION_TOKENS.durationMs.slow,
+  animate = true,
+  visible = true,
+  className = ''
+}) => {
   const reduceMotion = useReducedMotion();
   const skipAnimation = Boolean(reduceMotion || !animate);
   const [val, setVal] = useState(skipAnimation ? target : visible ? 0 : 0);
@@ -476,7 +516,7 @@ export const CountUpStat: React.FC<{
       return;
     }
     let raf = 0;
-    const duration = MOTION_TOKENS.durationMs.slow;
+    const duration = Math.max(150, durationMs);
     const start = performance.now();
     const tick = (now: number) => {
       const progress = Math.min(1, (now - start) / duration);
@@ -491,7 +531,7 @@ export const CountUpStat: React.FC<{
     };
     raf = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(raf);
-  }, [target, skipAnimation, visible]);
+  }, [target, durationMs, skipAnimation, visible]);
 
   const formatted =
     decimals > 0

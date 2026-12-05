@@ -504,6 +504,9 @@ export function sanitizePresentationOverrides(raw: unknown): PresentationOverrid
     ...(typeof obj.groupName === 'string'
       ? { groupName: sanitizePlainText(obj.groupName, FIELD_CHAR_LIMITS.groupName) }
       : {}),
+    ...(typeof obj.shareViewEnabled === 'boolean'
+      ? { shareViewEnabled: obj.shareViewEnabled }
+      : {}),
     slides: cleanSlides,
     updatedAtMs:
       typeof obj.updatedAtMs === 'number' && Number.isFinite(obj.updatedAtMs)
@@ -533,10 +536,12 @@ export function mergeSlideWithOverride(
 
   // Ensure stepsCount stays aligned if user added/removed cards on card-driven slides
   if (merged.cards) {
-    if (base.number === 2 || base.number === 6 || base.number === 7 || base.number === 8) {
+    if (base.number === 2 || base.number === 6 || base.number === 7) {
       merged.stepsCount = Math.max(1, merged.cards.length);
-    } else if (base.number === 11) {
+    } else if (base.number === 8) {
       merged.stepsCount = Math.max(2, merged.cards.length + 1);
+    } else if (base.number === 11) {
+      merged.stepsCount = Math.max(5, merged.cards.length + 1 + 3);
     }
   }
 

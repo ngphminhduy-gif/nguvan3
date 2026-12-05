@@ -10,11 +10,16 @@ import {
   getNextActionPreview,
   isValidRound1Answers,
   isValidRound2Answers,
-  retreatSlideOrStep
+  retreatSlideOrStep,
+  sortChartDataDesc
 } from './surveyLogic';
 import {
+  buildHashShareViewUrl,
   buildHashSurveyUrl,
   formatShortDisplayUrl,
+  isReadOnlyShareHash,
+  isViewerSessionLocked,
+  lockViewerSession,
   parseHashRoute,
   validatePublicUrl
 } from './routing';
@@ -56,6 +61,14 @@ test('parseHashRoute handles all 4 app views and legacy query fallback', () => {
   assert.deepEqual(parseHashRoute('#/dieu-hanh?rehearsal=1'), { view: 'dieu-hanh', autoRehearsal: true });
   assert.deepEqual(parseHashRoute('#/khao-sat/1'), { view: 'khao-sat', round: 1 });
   assert.deepEqual(parseHashRoute('#/khao-sat/2'), { view: 'khao-sat', round: 2 });
+  assert.deepEqual(parseHashRoute('#/xem'), { view: 'xem' });
+  assert.deepEqual(parseHashRoute('#/xem/5'), { view: 'xem', initialSlide: 5 });
+  assert.deepEqual(parseHashRoute('#/xem/99'), { view: 'xem', initialSlide: 11 });
+  assert.equal(isReadOnlyShareHash('#/xem/5'), true);
+  assert.equal(isReadOnlyShareHash('#/chieu'), false);
+  assert.equal(isViewerSessionLocked(), false);
+  lockViewerSession();
+  assert.equal(buildHashShareViewUrl('https://lop12a.run.app/#/'), 'https://lop12a.run.app/#/xem');
   assert.deepEqual(parseHashRoute('', '?view=survey&round=2'), { view: 'khao-sat', round: 2 });
 });
 
@@ -82,19 +95,22 @@ test('validatePublicUrl and buildHashSurveyUrl enforce https and warn on localho
   assert.equal(formatShortDisplayUrl('https://lop12a.run.app/#/khao-sat/1'), 'lop12a.run.app/#/khao-sat/1');
 });
 
-test('progressive step navigation steps through 11 slides cleanly', () => {
-  // Slide 1 (0 steps) -> Slide 2 (step 1 of 4)
-  assert.deepEqual(advanceSlideOrStep(1, 0), { slide: 2, step: 1, slideChanged: true });
+test('progressive step navigation steps through 11 slides cleanly starting at step 0', () => {
+  // Slide 1 (0 steps) -> Slide 2 (step 0 ghost of 4 steps)
+  assert.deepEqual(advanceSlideOrStep(1, 0), { slide: 2, step: 0, slideChanged: true });
+  assert.deepEqual(advanceSlideOrStep(2, 0), { slide: 2, step: 1, slideChanged: false });
   // Slide 3 (3 steps) -> Slide 4 (QR, 0 steps)
   assert.deepEqual(advanceSlideOrStep(3, 3), { slide: 4, step: 0, slideChanged: true });
-  // Slide 6 (3 steps) -> Slide 7 (3 steps)
+  // Slide 6 (3 steps) -> Slide 7 (step 0 ghost of 3 steps)
   assert.deepEqual(advanceSlideOrStep(6, 2), { slide: 6, step: 3, slideChanged: false });
-  assert.deepEqual(advanceSlideOrStep(6, 3), { slide: 7, step: 1, slideChanged: true });
-  // Going back from slide 7 step 1 returns to slide 6 step 3
-  assert.deepEqual(retreatSlideOrStep(7, 1), { slide: 6, step: 3, slideChanged: true });
-  // Going back from slide 5 step 1 returns to slide 4 step 0
-  assert.deepEqual(retreatSlideOrStep(5, 1), { slide: 4, step: 0, slideChanged: true });
+  assert.deepEqual(advanceSlideOrStep(6, 3), { slide: 7, step: 0, slideChanged: true });
+  // Going back from slide 7 step 1 dims item 1 back to step 0; from step 0 returns to slide 6 step 3
+  assert.deepEqual(retreatSlideOrStep(7, 1), { slide: 7, step: 0, slideChanged: false });
+  assert.deepEqual(retreatSlideOrStep(7, 0), { slide: 6, step: 3, slideChanged: true });
+  // Going back from slide 5 step 0 returns to slide 4 step 0
+  assert.deepEqual(retreatSlideOrStep(5, 0), { slide: 4, step: 0, slideChanged: true });
 
+  assert.ok(getNextActionPreview(6, 0).includes('Bước 1/3'));
   assert.ok(getNextActionPreview(6, 1).includes('Bước 2/3'));
   assert.ok(getNextActionPreview(6, 3).includes('Slide 7'));
 });
@@ -118,6 +134,9 @@ test('filterVisibleResponses and aggregations work accurately', () => {
   const agg2 = aggregateRound2(filterVisibleResponses(responses, 2, false));
   assert.equal(agg2.totalRespondents, 1);
   assert.equal(agg2.totalActionsCommitted, 2);
+
+  const sorted2 = sortChartDataDesc(agg2.actions);
+  assert.ok(sorted2[0].count >= sorted2[1].count && sorted2[1].count >= sorted2[2].count);
 });
 
 test('validation, rehearsal generator, auto-survey transitions for 11 slides, and presentation helpers pass', () => {
@@ -215,6 +234,7 @@ test('slideOverrides sanitization strips HTML brackets, enforces bounds, and pre
   const sanitized = sanitizePresentationOverrides({
     version: 1,
     groupName: '  Nhóm 1 · 12A1  ',
+    shareViewEnabled: false,
     slides: {
       1: {
         title: '<b>Tiêu đề</b>',
@@ -232,6 +252,7 @@ test('slideOverrides sanitization strips HTML brackets, enforces bounds, and pre
       99: { title: 'Không hợp lệ' }
     }
   });
+  assert.equal(sanitized.shareViewEnabled, false);
   assert.equal(sanitized.slides[99], undefined);
   assert.equal(sanitized.slides[1]?.title, 'bTiêu đề/b');
   assert.equal(sanitized.slides[1]?.videoUrl, 'https://cdn.example.com/clip.mp4');

@@ -76,7 +76,7 @@ export interface CoverSlideS1Props {
   slidePatch?: SlideOverridePatch;
   assets: Partial<Record<SharedAssetSlotId, ImageAssetRecord>>;
   step: number;
-  viewerRole: 'projector' | 'console';
+  viewerRole: 'projector' | 'console' | 'viewer';
   isEditing: boolean;
   reduceMotion: boolean;
   skipHeavyIntro: boolean;

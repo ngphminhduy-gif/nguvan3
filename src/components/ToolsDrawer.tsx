@@ -23,6 +23,7 @@ import { surveyStore } from '../services/surveyStore';
 import { formatSecondsClock } from '../utils/presentationHelpers';
 import { sanitizeImageTransform } from '../utils/slideOverrides';
 import {
+  buildHashShareViewUrl,
   buildHashSurveyUrl,
   formatShortDisplayUrl,
   validatePublicUrl
@@ -102,6 +103,7 @@ export const ToolsDrawer: React.FC<ToolsDrawerProps> = ({
   const isInIframe = typeof window !== 'undefined' && window.self !== window.top;
   const publicUrlCheck = validatePublicUrl(live.publicUrl, isInIframe);
   const testQrUrl = buildHashSurveyUrl(live.publicUrl, qrCheckRound);
+  const shareViewUrl = buildHashShareViewUrl(live.publicUrl);
   const projectorLink =
     typeof window !== 'undefined'
       ? `${window.location.origin}${window.location.pathname}#/chieu`
@@ -403,6 +405,57 @@ export const ToolsDrawer: React.FC<ToolsDrawerProps> = ({
                     />
                   </div>
                 </div>
+              </section>
+
+              <section
+                data-testid="tools-share-view-section"
+                className="space-y-3 rounded-2xl border border-[#C8963E]/35 bg-[#FBF8F1] p-4"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <div>
+                    <h3 className="text-sm font-bold text-[#1F1A17]">Link xem slide (chỉ xem)</h3>
+                    <p className="text-xs text-[#1F1A17]/65">
+                      Hiển thị đúng các slide cho người xem nội bộ, không ảnh hưởng buổi thuyết trình.
+                    </p>
+                  </div>
+                </div>
+
+                {publicUrlCheck.isEmpty ? (
+                  <p className="rounded-xl border border-dashed border-[#B3261E]/40 bg-white p-3 text-xs font-semibold text-[#B3261E]">
+                    ⚠ Chưa nhập Link công khai hợp lệ (https://..., không dùng localhost/iframe). Hãy dán link đã Deploy ở trên để tạo Link xem slide.
+                  </p>
+                ) : (
+                  <div className="space-y-2.5 rounded-xl border border-[#1F1A17]/15 bg-white p-3.5">
+                    {(!publicUrlCheck.isValidHttps || publicUrlCheck.warnings.length > 0) && (
+                      <p className="text-xs font-semibold text-[#B3261E]">
+                        ⚠ Link công khai chưa đạt chuẩn chia sẻ ngoài (cần https://, không dùng localhost/iframe).
+                      </p>
+                    )}
+
+                    <div className="flex items-center justify-between gap-2 rounded-lg border border-[#1F1A17]/12 bg-[#FBF8F1] px-3 py-2">
+                      <span className="min-w-0 flex-1 text-xs font-semibold text-[#1F1A17] break-all">
+                        {shareViewUrl}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => void copyText('share-view', shareViewUrl)}
+                        className="inline-flex min-h-[36px] shrink-0 items-center gap-1.5 rounded-lg bg-[#2F6F6B] px-3 text-xs font-bold text-white hover:bg-[#245956]"
+                      >
+                        {copiedKey === 'share-view' ? (
+                          <>
+                            <Check className="h-3.5 w-3.5" />
+                            <span>Đã chép</span>
+                          </>
+                        ) : (
+                          <>
+                            <Copy className="h-3.5 w-3.5" />
+                            <span>Sao chép</span>
+                          </>
+                        )}
+                      </button>
+                    </div>
+                  </div>
+                )}
               </section>
 
               <section className="space-y-3 rounded-2xl border border-[#C8963E]/35 bg-[#FBF8F1] p-4">

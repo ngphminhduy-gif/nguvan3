@@ -4,6 +4,8 @@ import { Cell, Pie, PieChart } from 'recharts';
 import { MOTION_TOKENS } from '../styles/motionTokens';
 import type { ChartDatum } from '../types/survey';
 
+import { CountUpStat } from './Reveal';
+
 interface HorizontalResultChartProps {
   title: string;
   titleNode?: React.ReactNode;
@@ -11,9 +13,14 @@ interface HorizontalResultChartProps {
   height?: number;
   labelWidth?: number;
   fontSize?: number;
+  numberFontSize?: number;
+  titleFontSize?: number;
   animate?: boolean;
   visible?: boolean;
   staggerMs?: number;
+  variant?: 'stacked' | 'inline';
+  equalHeightRows?: boolean;
+  showCommitmentLabel?: boolean;
   className?: string;
 }
 
@@ -23,69 +30,199 @@ export const HorizontalResultChart: React.FC<HorizontalResultChartProps> = ({
   data,
   height,
   labelWidth = 200,
-  fontSize = 28,
+  fontSize = 30,
+  numberFontSize = 36,
+  titleFontSize = 40,
   animate = true,
   visible = true,
   staggerMs = 100,
+  variant = 'stacked',
+  equalHeightRows = false,
+  showCommitmentLabel = false,
   className = ''
 }) => {
   const prefersReduced = useReducedMotion();
   const skipAnim = Boolean(prefersReduced || !animate);
   const maxCount = Math.max(1, ...data.map((d) => d.count));
   const stepSec = Math.max(0.08, Math.min(0.12, staggerMs / 1000));
-  const effectiveFont = Math.max(24, fontSize);
+  const effectiveLabelFont = Math.max(28, fontSize);
+  const effectiveNumFont = Math.max(28, numberFontSize);
+  const effectiveTitleFont = Math.max(40, titleFontSize);
 
   return (
     <div
-      className={`flex h-full flex-col justify-between rounded-[24px] border border-[#C8963E]/55 bg-[#FBF8F1]/92 px-7 py-6 shadow-[0_14px_34px_rgba(31,26,23,0.08)] ${className}`}
+      data-overflow-guard="true"
+      className={`flex h-full flex-col justify-between rounded-[24px] border border-[#C8963E]/55 bg-[#FBF8F1]/92 px-6 py-5 shadow-[0_14px_34px_rgba(31,26,23,0.08)] ${className}`}
     >
-      <h3 className="font-display mb-4 text-[32px] leading-tight font-extrabold text-[#1F1A17]">
+      <h3
+        style={{ fontSize: effectiveTitleFont }}
+        className="font-display mb-3 shrink-0 leading-[1.15] font-extrabold text-[#1F1A17] whitespace-normal break-words"
+      >
         {titleNode ?? title}
       </h3>
       <div
-        className="flex flex-1 flex-col justify-around gap-3"
+        className={
+          equalHeightRows
+            ? 'grid flex-1 grid-rows-4 gap-3.5'
+            : 'flex flex-1 flex-col justify-evenly gap-3.5'
+        }
         style={height ? { minHeight: height } : undefined}
       >
         {data.map((entry, idx) => {
-          const ratio = visible ? Math.max(0.04, entry.count / maxCount) : 0;
+          const targetRatio = visible
+            ? entry.count === 0
+              ? 0.02
+              : Math.max(0.04, entry.count / maxCount)
+            : 0;
+          const adaptiveRowLabelFont =
+            entry.label.length > 42
+              ? Math.max(28, effectiveLabelFont - 4)
+              : effectiveLabelFont;
+
+          if (variant === 'inline') {
+            return (
+              <div key={entry.key} className="flex items-center gap-4">
+                <div
+                  className="shrink-0 text-right font-bold text-[#1F1A17] whitespace-normal break-words leading-[1.2]"
+                  style={{ width: labelWidth, fontSize: adaptiveRowLabelFont }}
+                >
+                  {entry.label}
+                </div>
+
+                <div className="relative h-9 min-w-0 flex-1 overflow-hidden rounded-r-xl bg-[#EDE2C8]/70">
+                  <motion.div
+                    initial={skipAnim ? false : { scaleX: 0 }}
+                    animate={{ scaleX: targetRatio }}
+                    transition={
+                      skipAnim
+                        ? { duration: prefersReduced ? MOTION_TOKENS.duration.reduced : 0 }
+                        : {
+                            duration: 0.6,
+                            delay: visible ? idx * stepSec : 0,
+                            ease: MOTION_TOKENS.easeOut
+                          }
+                    }
+                    style={{
+                      backgroundColor: entry.color,
+                      transformOrigin: 'left center',
+                      willChange: skipAnim ? undefined : 'transform'
+                    }}
+                    className="h-full w-full rounded-r-xl"
+                  />
+                </div>
+
+                <div
+                  className="tabular-nums shrink-0 text-right font-extrabold text-[#1F1A17] whitespace-nowrap"
+                  style={{ fontSize: effectiveNumFont }}
+                >
+                  <CountUpStat
+                    target={entry.percent}
+                    suffix="%"
+                    durationMs={600}
+                    animate={!skipAnim}
+                    visible={visible}
+                  />{' '}
+                  <span className="text-[0.86em] font-bold opacity-80">
+                    (
+                    <CountUpStat
+                      target={entry.count}
+                      durationMs={600}
+                      animate={!skipAnim}
+                      visible={visible}
+                    />
+                    )
+                  </span>
+                </div>
+              </div>
+            );
+          }
+
           return (
-            <div key={entry.key} className="flex items-center gap-4">
+            <div
+              key={entry.key}
+              className={`flex flex-col justify-center ${
+                equalHeightRows
+                  ? 'h-full rounded-2xl border border-[#C8963E]/25 bg-[#F6EEDC]/55 px-5 py-2.5'
+                  : ''
+              }`}
+            >
               <div
-                className="shrink-0 truncate text-right font-bold text-[#1F1A17]"
-                style={{ width: labelWidth, fontSize: effectiveFont }}
-                title={entry.label}
+                className="font-bold text-[#1F1A17] whitespace-normal break-words leading-[1.2]"
+                style={{ fontSize: adaptiveRowLabelFont }}
               >
-                {entry.shortLabel}
+                {entry.label}
               </div>
 
-              <div className="relative h-10 min-w-0 flex-1 overflow-hidden rounded-r-xl bg-[#EDE2C8]/65">
-                <motion.div
-                  initial={skipAnim ? false : { scaleX: 0 }}
-                  animate={{ scaleX: entry.count === 0 && visible ? 0.02 : ratio }}
-                  transition={
-                    skipAnim
-                      ? { duration: prefersReduced ? MOTION_TOKENS.duration.reduced : 0 }
-                      : {
-                          duration: MOTION_TOKENS.duration.medium,
-                          delay: visible ? idx * stepSec : 0,
-                          ease: MOTION_TOKENS.easeOut
-                        }
-                  }
-                  style={{
-                    backgroundColor: entry.color,
-                    transformOrigin: 'left center',
-                    willChange: skipAnim ? undefined : 'transform'
-                  }}
-                  className="h-full w-full rounded-r-xl"
-                />
-              </div>
+              <div className="mt-1.5 flex items-center gap-4">
+                <div
+                  className={`relative min-w-0 flex-1 overflow-hidden rounded-r-xl rounded-l-md bg-[#EDE2C8]/75 ${
+                    equalHeightRows ? 'h-8' : 'h-7'
+                  }`}
+                >
+                  <motion.div
+                    initial={skipAnim ? false : { scaleX: 0 }}
+                    animate={{ scaleX: targetRatio }}
+                    transition={
+                      skipAnim
+                        ? { duration: prefersReduced ? MOTION_TOKENS.duration.reduced : 0 }
+                        : {
+                            duration: 0.6,
+                            delay: visible ? idx * stepSec : 0,
+                            ease: MOTION_TOKENS.easeOut
+                          }
+                    }
+                    style={{
+                      backgroundColor: entry.color,
+                      transformOrigin: 'left center',
+                      willChange: skipAnim ? undefined : 'transform'
+                    }}
+                    className="h-full w-full rounded-r-xl"
+                  />
+                </div>
 
-              <div
-                className="tabular-nums shrink-0 text-right font-extrabold text-[#1F1A17]"
-                style={{ minWidth: effectiveFont >= 32 ? 156 : 132, fontSize: effectiveFont }}
-              >
-                {entry.percent}%{' '}
-                <span className="text-[0.82em] font-semibold opacity-75">({entry.count})</span>
+                <div
+                  className="tabular-nums shrink-0 text-right font-extrabold text-[#1F1A17] whitespace-nowrap leading-none"
+                  style={{ fontSize: effectiveNumFont }}
+                >
+                  {showCommitmentLabel ? (
+                    <>
+                      <CountUpStat
+                        target={entry.count}
+                        durationMs={600}
+                        animate={!skipAnim}
+                        visible={visible}
+                      />{' '}
+                      <span className="text-[0.76em] font-bold opacity-80">cam kết · </span>
+                      <CountUpStat
+                        target={entry.percent}
+                        suffix="%"
+                        durationMs={600}
+                        animate={!skipAnim}
+                        visible={visible}
+                      />
+                    </>
+                  ) : (
+                    <>
+                      <CountUpStat
+                        target={entry.percent}
+                        suffix="%"
+                        durationMs={600}
+                        animate={!skipAnim}
+                        visible={visible}
+                      />{' '}
+                      <span className="text-[0.82em] font-bold opacity-80">
+                        (
+                        <CountUpStat
+                          target={entry.count}
+                          durationMs={600}
+                          animate={!skipAnim}
+                          visible={visible}
+                        />
+                        )
+                      </span>
+                    </>
+                  )}
+                </div>
               </div>
             </div>
           );

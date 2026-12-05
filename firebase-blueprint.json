@@ -83,7 +83,7 @@
         "slidesJson": {
           "type": "string",
           "maxLength": 300000,
-          "description": "Sanitized JSON string containing PresentationOverrides slides and metadata."
+          "description": "Sanitized JSON string containing PresentationOverrides slides, shareViewEnabled toggle, and metadata."
         },
         "groupName": {
           "type": "string",

@@ -160,6 +160,10 @@ export function aggregateRound2(responses: SurveyResponseDoc[]): Round2Aggregati
   };
 }
 
+export function sortChartDataDesc(items: ChartDatum[]): ChartDatum[] {
+  return [...items].sort((a, b) => b.count - a.count);
+}
+
 export function isValidRound1Answers(input: Partial<Round1Answers> | null | undefined): input is Round1Answers {
   if (!input) return false;
   return (
@@ -260,9 +264,8 @@ export function getStepsCountForSlide(slideNumber: number, slidesList = SLIDES):
   return def?.stepsCount ?? 0;
 }
 
-export function getInitialStepForSlide(slideNumber: number, slidesList = SLIDES): number {
-  const count = getStepsCountForSlide(slideNumber, slidesList);
-  return count > 0 ? 1 : 0;
+export function getInitialStepForSlide(_slideNumber: number, _slidesList = SLIDES): number {
+  return 0;
 }
 
 export function advanceSlideOrStep(
@@ -291,7 +294,7 @@ export function retreatSlideOrStep(
   slidesList = SLIDES
 ): { slide: number; step: number; slideChanged: boolean } {
   const maxSteps = getStepsCountForSlide(slide, slidesList);
-  if (maxSteps > 0 && step > 1) {
+  if (maxSteps > 0 && step > 0) {
     return { slide, step: step - 1, slideChanged: false };
   }
   if (slide > 1) {

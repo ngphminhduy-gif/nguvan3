@@ -192,10 +192,10 @@ export const SLIDES: SlideDefinition[] = [
     title: 'Liên hệ đời sống giới trẻ',
     stepsCount: 4,
     stepPreviews: [
-      'Hiện ô 1: Học tập',
-      'Hiện ô 2: Đời sống',
-      'Hiện ô 3: Thách thức',
-      'Hiện ô 4: Trách nhiệm'
+      'Học tập',
+      'Đời sống',
+      'Thách thức',
+      'Trách nhiệm'
     ],
     transitionType: 'morph-cover-to-p1',
     transitionMode: 'morph',
@@ -256,9 +256,9 @@ export const SLIDES: SlideDefinition[] = [
     title: 'Mức độ phổ biến của không gian số',
     stepsCount: 3,
     stepPreviews: [
-      'Đếm lên số liệu 1: Khoảng 78 triệu người dùng Internet (~80% dân số)',
-      'Đếm lên số liệu 2: ~70 triệu danh tính mạng xã hội',
-      'Đếm lên số liệu 3: Dùng mạng xã hội trung bình hơn 2 giờ/ngày'
+      'Khoảng 78 triệu người dùng Internet (~80% dân số)',
+      '~70 triệu danh tính mạng xã hội',
+      'Dùng mạng xã hội hơn 2 giờ mỗi ngày'
     ],
     transitionType: 'push-horizontal',
     transitionMode: 'slide-push',
@@ -322,8 +322,13 @@ export const SLIDES: SlideDefinition[] = [
     partLabel: 'PHẦN 2',
     sealLabel: 'PHẦN 2',
     title: 'Kết quả Khảo sát 1',
-    stepsCount: 1,
-    stepPreviews: ['Hiện 3 biểu đồ kết quả khảo sát trực tiếp của lớp'],
+    stepsCount: 4,
+    stepPreviews: [
+      'Biểu đồ 1: Giờ dùng mạng xã hội',
+      'Biểu đồ 2: Xem nội dung văn hóa Việt',
+      'Biểu đồ 3: Quan điểm của lớp',
+      'Câu kết khảo sát 1'
+    ],
     transitionType: 'morph-survey-to-chart',
     transitionMode: 'morph',
     effects: {
@@ -358,9 +363,9 @@ export const SLIDES: SlideDefinition[] = [
     title: 'Mặt "Bệ phóng": Làm mới & lan tỏa bản sắc',
     stepsCount: 3,
     stepPreviews: [
-      'Hiện thẻ 1: Âm nhạc',
-      'Hiện thẻ 2: Trang phục & điện ảnh',
-      'Hiện thẻ 3: Giá trị'
+      'Âm nhạc',
+      'Trang phục & điện ảnh',
+      'Giá trị'
     ],
     transitionType: 'morph-cards',
     transitionMode: 'morph',
@@ -369,7 +374,7 @@ export const SLIDES: SlideDefinition[] = [
       revealEffect: 'stagger',
       staggerMs: 100,
       parallax: true,
-      speed: 'slow'
+      speed: 'medium'
     },
     cards: [
       {
@@ -415,9 +420,9 @@ export const SLIDES: SlideDefinition[] = [
     title: 'Mặt "Lực cản": Nguy cơ phai nhạt & lệch chuẩn',
     stepsCount: 3,
     stepPreviews: [
-      'Hiện thẻ 1: Ngôn ngữ',
-      'Hiện thẻ 2: Sáng tạo thiếu chuẩn',
-      'Hiện thẻ 3: Thông tin sai lệch'
+      'Ngôn ngữ',
+      'Sáng tạo thiếu chuẩn',
+      'Thông tin sai lệch'
     ],
     transitionType: 'morph-cards-dusk',
     transitionMode: 'morph',
@@ -426,7 +431,7 @@ export const SLIDES: SlideDefinition[] = [
       revealEffect: 'stagger',
       staggerMs: 100,
       parallax: true,
-      speed: 'slow'
+      speed: 'medium'
     },
     cards: [
       {
@@ -471,10 +476,11 @@ export const SLIDES: SlideDefinition[] = [
     partLabel: 'PHẦN 4a',
     sealLabel: 'PHẦN 4',
     title: 'Định hướng hành động cho người trẻ',
-    stepsCount: 2,
+    stepsCount: 3,
     stepPreviews: [
-      'Hiện Cột A: Nâng cao "bộ lọc" văn hóa & tư duy phản biện',
-      'Hiện Cột B: Từ "tiêu thụ thụ động" sang "sáng tạo có trách nhiệm"'
+      'Cột A: Nâng cao "bộ lọc" văn hóa & tư duy phản biện',
+      'Cột B: Từ "tiêu thụ thụ động" sang "sáng tạo có trách nhiệm"',
+      'Gia đình và nhà trường đồng hành'
     ],
     transitionType: 'morph-scale-to-cols',
     transitionMode: 'morph',
@@ -582,10 +588,13 @@ export const SLIDES: SlideDefinition[] = [
     partLabel: 'PHẦN 5',
     sealLabel: 'PHẦN 5',
     title: 'Ý nghĩa thuyết trình & Kết thúc',
-    stepsCount: 2,
+    stepsCount: 5,
     stepPreviews: [
-      'Hiện thẻ: Ý nghĩa với tuổi trẻ',
-      'Hiện Thông điệp & danh sách Nguồn ảnh'
+      'Ý nghĩa với tuổi trẻ',
+      'Thông điệp',
+      'Từ khóa 1: Bản lĩnh',
+      'Từ khóa 2: Đối thoại',
+      'Từ khóa 3: Bản sắc & Nguồn ảnh'
     ],
     transitionType: 'morph-meanings-to-close',
     transitionMode: 'morph',

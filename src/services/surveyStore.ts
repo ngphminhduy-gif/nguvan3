@@ -42,6 +42,7 @@ import {
   sanitizeImageTransform,
   sanitizePresentationOverrides
 } from '../utils/slideOverrides';
+import { isReadOnlyShareHash } from '../utils/routing';
 import { generateRehearsalResponses } from '../utils/surveyLogic';
 
 const LOCAL_LIVE_KEY = 'nv12_live_state_v2';
@@ -216,7 +217,8 @@ class LivePresentationStore {
   private activeLiveWrites = 0;
 
   constructor() {
-    const localLive = readLocalLiveState();
+    const readOnly = isReadOnlyShareHash();
+    const localLive = readOnly ? { hasSaved: false, state: { ...DEFAULT_LIVE_STATE } } : readLocalLiveState();
     this.state = {
       mode: isFirebaseConfigured ? 'connecting' : 'local',
       authUid: null,
@@ -231,6 +233,10 @@ class LivePresentationStore {
       responses: readLocalResponses(),
       assets: {}
     };
+  }
+
+  private isReadOnlyRoute(): boolean {
+    return isReadOnlyShareHash();
   }
 
   private emit(): void {
@@ -262,7 +268,8 @@ class LivePresentationStore {
     this.unsubResponses = null;
     this.unsubAssets = null;
 
-    const localLive = readLocalLiveState();
+    const readOnly = this.isReadOnlyRoute();
+    const localLive = readOnly ? { hasSaved: false, state: { ...DEFAULT_LIVE_STATE } } : readLocalLiveState();
     this.state = {
       ...this.state,
       mode: 'local',
@@ -295,7 +302,7 @@ class LivePresentationStore {
       this.channel = new BroadcastChannel(CHANNEL_NAME);
       this.channel.onmessage = (event) => {
         const msgType = (event.data as { type?: string } | null)?.type;
-        if (msgType === 'live') {
+        if (msgType === 'live' && !this.isReadOnlyRoute()) {
           const localLive = readLocalLiveState();
           this.state = {
             ...this.state,
@@ -326,7 +333,7 @@ class LivePresentationStore {
 
     if (typeof window !== 'undefined') {
       window.addEventListener('storage', (e) => {
-        if (e.key === LOCAL_LIVE_KEY) {
+        if (e.key === LOCAL_LIVE_KEY && !this.isReadOnlyRoute()) {
           const localLive = readLocalLiveState();
           this.state = {
             ...this.state,
@@ -350,7 +357,7 @@ class LivePresentationStore {
       });
 
       window.addEventListener('online', () => {
-        if (this.state.mode === 'firebase') {
+        if (this.state.mode === 'firebase' && !this.isReadOnlyRoute()) {
           if (safeStorageGet(LOCAL_OVERRIDES_PENDING_KEY) === '1') {
             void this.saveOverrides(this.state.overrides);
           }
@@ -425,83 +432,85 @@ class LivePresentationStore {
     this.unsubResponses?.();
     this.unsubAssets?.();
 
-    // Flush pending offline overrides if any
-    if (safeStorageGet(LOCAL_OVERRIDES_PENDING_KEY) === '1') {
+    // Flush pending offline overrides if any (never from read-only #/xem route)
+    if (!this.isReadOnlyRoute() && safeStorageGet(LOCAL_OVERRIDES_PENDING_KEY) === '1') {
       void this.saveOverrides(readLocalOverrides());
     }
 
     // Flush pending live/state edits queued before Firebase auth completed
-    if (this.pendingLiveSync) {
+    if (!this.isReadOnlyRoute() && this.pendingLiveSync) {
       void this.updateLiveState(this.state.live);
     }
 
-    // 1. live/state
-    const liveRef = doc(db, 'live', 'state');
-    this.unsubLive = onSnapshot(
-      liveRef,
-      (snap) => {
-        if (!snap.exists()) {
-          return;
-        }
-        if (this.pendingLiveSync || this.activeLiveWrites > 0) {
-          return;
-        }
-        const d = snap.data();
-        const updatedAtRaw = d.updatedAt;
-        const updatedAtMs =
-          updatedAtRaw instanceof Timestamp
-            ? updatedAtRaw.toMillis()
-            : updatedAtRaw && typeof updatedAtRaw.toMillis === 'function'
+    // 1. live/state (skipped on read-only #/xem route so viewer never syncs or reads presenter live state)
+    if (!this.isReadOnlyRoute()) {
+      const liveRef = doc(db, 'live', 'state');
+      this.unsubLive = onSnapshot(
+        liveRef,
+        (snap) => {
+          if (!snap.exists()) {
+            return;
+          }
+          if (this.pendingLiveSync || this.activeLiveWrites > 0) {
+            return;
+          }
+          const d = snap.data();
+          const updatedAtRaw = d.updatedAt;
+          const updatedAtMs =
+            updatedAtRaw instanceof Timestamp
               ? updatedAtRaw.toMillis()
-              : Date.now();
+              : updatedAtRaw && typeof updatedAtRaw.toMillis === 'function'
+                ? updatedAtRaw.toMillis()
+                : Date.now();
 
-        // Guard same-machine Projector tab against stale initial Firestore doc when Console just wrote via BroadcastChannel
-        const localLive = this.state.live;
-        const hasVeryRecentLocalWrite =
-          this.state.hasLiveData &&
-          localLive.updatedAtMs > 0 &&
-          Date.now() - localLive.updatedAtMs < 5000;
-        if (hasVeryRecentLocalWrite && updatedAtMs < localLive.updatedAtMs - 1000) {
-          return;
+          // Guard same-machine Projector tab against stale initial Firestore doc when Console just wrote via BroadcastChannel
+          const localLive = this.state.live;
+          const hasVeryRecentLocalWrite =
+            this.state.hasLiveData &&
+            localLive.updatedAtMs > 0 &&
+            Date.now() - localLive.updatedAtMs < 5000;
+          if (hasVeryRecentLocalWrite && updatedAtMs < localLive.updatedAtMs - 1000) {
+            return;
+          }
+
+          const nextLive: LivePresentationState = {
+            slide: typeof d.slide === 'number' ? Math.max(1, Math.min(SLIDES.length, d.slide)) : 1,
+            step: typeof d.step === 'number' ? Math.max(0, Math.min(10, d.step)) : 0,
+            highlight: typeof d.highlight === 'number' ? Math.max(0, Math.min(5, d.highlight)) : 0,
+            blackout: Boolean(d.blackout),
+            round1Open: Boolean(d.round1Open),
+            round2Open: Boolean(d.round2Open),
+            groupName: typeof d.groupName === 'string' ? d.groupName : DEFAULT_LIVE_STATE.groupName,
+            classSize: typeof d.classSize === 'number' ? d.classSize : 40,
+            publicUrl: typeof d.publicUrl === 'string' ? d.publicUrl : '',
+            rehearsalMode: Boolean(d.rehearsalMode),
+            round1ClearedAt: typeof d.round1ClearedAt === 'number' ? d.round1ClearedAt : undefined,
+            round2ClearedAt: typeof d.round2ClearedAt === 'number' ? d.round2ClearedAt : undefined,
+            laserActive: Boolean(d.laserActive),
+            laserX: typeof d.laserX === 'number' ? d.laserX : 0.5,
+            laserY: typeof d.laserY === 'number' ? d.laserY : 0.5,
+            updatedAtMs
+          };
+
+          writeLocalLiveState(nextLive);
+          this.state = {
+            ...this.state,
+            mode: 'firebase',
+            hasLiveData: true,
+            live: nextLive
+          };
+          this.emit();
+        },
+        (error) => {
+          const info = buildFirestoreErrorInfo(error, OperationType.GET, 'live/state');
+          console.error('Firestore Error:', JSON.stringify(info));
+          this.switchToLocalMode(
+            'Kết nối live/state Firebase gặp sự cố. Đã chuyển sang BroadcastChannel dự phòng.',
+            extractAuthErrorCode(error)
+          );
         }
-
-        const nextLive: LivePresentationState = {
-          slide: typeof d.slide === 'number' ? Math.max(1, Math.min(SLIDES.length, d.slide)) : 1,
-          step: typeof d.step === 'number' ? Math.max(0, Math.min(10, d.step)) : 0,
-          highlight: typeof d.highlight === 'number' ? Math.max(0, Math.min(5, d.highlight)) : 0,
-          blackout: Boolean(d.blackout),
-          round1Open: Boolean(d.round1Open),
-          round2Open: Boolean(d.round2Open),
-          groupName: typeof d.groupName === 'string' ? d.groupName : DEFAULT_LIVE_STATE.groupName,
-          classSize: typeof d.classSize === 'number' ? d.classSize : 40,
-          publicUrl: typeof d.publicUrl === 'string' ? d.publicUrl : '',
-          rehearsalMode: Boolean(d.rehearsalMode),
-          round1ClearedAt: typeof d.round1ClearedAt === 'number' ? d.round1ClearedAt : undefined,
-          round2ClearedAt: typeof d.round2ClearedAt === 'number' ? d.round2ClearedAt : undefined,
-          laserActive: Boolean(d.laserActive),
-          laserX: typeof d.laserX === 'number' ? d.laserX : 0.5,
-          laserY: typeof d.laserY === 'number' ? d.laserY : 0.5,
-          updatedAtMs
-        };
-
-        writeLocalLiveState(nextLive);
-        this.state = {
-          ...this.state,
-          mode: 'firebase',
-          hasLiveData: true,
-          live: nextLive
-        };
-        this.emit();
-      },
-      (error) => {
-        const info = buildFirestoreErrorInfo(error, OperationType.GET, 'live/state');
-        console.error('Firestore Error:', JSON.stringify(info));
-        this.switchToLocalMode(
-          'Kết nối live/state Firebase gặp sự cố. Đã chuyển sang BroadcastChannel dự phòng.',
-          extractAuthErrorCode(error)
-        );
-      }
-    );
+      );
+    }
 
     // 1b. live/overrides
     const overridesRef = doc(db, 'live', 'overrides');
@@ -521,11 +530,13 @@ class LivePresentationStore {
             parsed.updatedAtMs = updatedAtRaw.toMillis();
           }
           // Keep newer local pending changes if offline queue hasn't flushed yet
-          if (safeStorageGet(LOCAL_OVERRIDES_PENDING_KEY) === '1') {
+          if (!this.isReadOnlyRoute() && safeStorageGet(LOCAL_OVERRIDES_PENDING_KEY) === '1') {
             const local = readLocalOverrides();
             if (local.updatedAtMs > parsed.updatedAtMs) return;
           }
-          writeLocalOverrides(parsed);
+          if (!this.isReadOnlyRoute()) {
+            writeLocalOverrides(parsed);
+          }
           this.state = { ...this.state, overrides: parsed };
           this.emit();
         } catch {
@@ -632,6 +643,7 @@ class LivePresentationStore {
    * Called ONLY by Presenter Console (#/dieu-hanh)
    */
   public async updateLiveState(patch: Partial<LivePresentationState>): Promise<void> {
+    if (this.isReadOnlyRoute()) return;
     const hasExplicitPatch = Object.keys(patch).length > 0;
     const nextLive: LivePresentationState = {
       ...this.state.live,
@@ -691,7 +703,16 @@ class LivePresentationStore {
   }
 
   public async saveOverrides(nextRaw: PresentationOverrides): Promise<boolean> {
-    const clean = sanitizePresentationOverrides({ ...nextRaw, updatedAtMs: Date.now() });
+    if (this.isReadOnlyRoute()) return false;
+    const preservedShareFlag =
+      typeof nextRaw.shareViewEnabled === 'boolean'
+        ? nextRaw.shareViewEnabled
+        : this.state.overrides.shareViewEnabled;
+    const clean = sanitizePresentationOverrides({
+      ...nextRaw,
+      ...(typeof preservedShareFlag === 'boolean' ? { shareViewEnabled: preservedShareFlag } : {}),
+      updatedAtMs: Date.now()
+    });
     writeLocalOverrides(clean);
     this.state = {
       ...this.state,
@@ -736,12 +757,22 @@ class LivePresentationStore {
     }
   }
 
+  public async setShareViewEnabled(enabled: boolean): Promise<boolean> {
+    if (this.isReadOnlyRoute()) return false;
+    return this.saveOverrides({
+      ...this.state.overrides,
+      shareViewEnabled: enabled,
+      updatedAtMs: Date.now()
+    });
+  }
+
   public async saveAsset(
     slotId: SharedAssetSlotId,
     dataUrl: string,
     caption: string,
     transform?: ImageTransform
   ): Promise<void> {
+    if (this.isReadOnlyRoute()) return;
     const existingTransform = this.state.assets[slotId]?.transform;
     const finalTransform = transform
       ? sanitizeImageTransform(transform)
@@ -784,6 +815,7 @@ class LivePresentationStore {
   }
 
   public async updateAssetCaption(slotId: SharedAssetSlotId, caption: string): Promise<void> {
+    if (this.isReadOnlyRoute()) return;
     const existing = this.state.assets[slotId];
     if (!existing) return;
     await this.saveAsset(slotId, existing.dataUrl, caption, existing.transform);
@@ -793,12 +825,14 @@ class LivePresentationStore {
     slotId: SharedAssetSlotId,
     transform: ImageTransform
   ): Promise<void> {
+    if (this.isReadOnlyRoute()) return;
     const existing = this.state.assets[slotId];
     if (!existing) return;
     await this.saveAsset(slotId, existing.dataUrl, existing.caption, transform);
   }
 
   public async deleteAsset(slotId: SharedAssetSlotId): Promise<void> {
+    if (this.isReadOnlyRoute()) return;
     await removeCachedImageAsset(slotId);
     const nextAssets = { ...this.state.assets };
     delete nextAssets[slotId];
@@ -843,6 +877,9 @@ class LivePresentationStore {
     round: 1 | 2,
     answers: Round1Answers | Round2Answers
   ): Promise<{ ok: boolean; reason?: string; errorCode?: string }> {
+    if (this.isReadOnlyRoute()) {
+      return { ok: false, reason: 'read_only_route' };
+    }
     const uid = this.state.authUid || getOrCreateLocalUid();
     const docId = `${round}_${uid}`;
 
@@ -896,6 +933,7 @@ class LivePresentationStore {
   }
 
   public async addRehearsalResponses(round: 1 | 2, count = 32): Promise<void> {
+    if (this.isReadOnlyRoute()) return;
     const fakes = generateRehearsalResponses(round, count, Date.now());
 
     if (this.state.mode !== 'firebase' || !db) {
@@ -932,6 +970,7 @@ class LivePresentationStore {
   }
 
   public async clearFakeResponses(round?: 1 | 2): Promise<void> {
+    if (this.isReadOnlyRoute()) return;
     const targets = this.state.responses.filter(
       (r) => r.fake === true && (round ? r.round === round : true)
     );
@@ -956,6 +995,7 @@ class LivePresentationStore {
   }
 
   public async clearAllResultsForRound(round: 1 | 2): Promise<void> {
+    if (this.isReadOnlyRoute()) return;
     await this.clearFakeResponses(round);
 
     const now = Date.now();

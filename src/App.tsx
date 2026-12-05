@@ -10,12 +10,31 @@ import { ProjectorView } from './components/ProjectorView';
 import { ConsoleView } from './components/ConsoleView';
 import { FullScreenEditorView } from './components/FullScreenEditorView';
 import { SurveyView } from './components/SurveyView';
-import { parseHashRoute } from './utils/routing';
+import { ReadOnlyShareView } from './components/ReadOnlyShareView';
+import { isViewerSessionLocked, lockViewerSession, parseHashRoute } from './utils/routing';
 import type { AppRoute } from './types/survey';
+
+function enforceViewerLockUrl(): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.history.replaceState(null, '', '#/xem');
+  } catch {
+    window.location.hash = '#/xem';
+  }
+}
 
 function getCurrentRoute(): AppRoute {
   if (typeof window === 'undefined') return { view: 'picker' };
-  return parseHashRoute(window.location.hash, window.location.search);
+  const parsed = parseHashRoute(window.location.hash, window.location.search);
+  if (parsed.view === 'xem') {
+    lockViewerSession();
+    return parsed;
+  }
+  if (isViewerSessionLocked()) {
+    enforceViewerLockUrl();
+    return { view: 'xem' };
+  }
+  return parsed;
 }
 
 export default function App() {
@@ -36,6 +55,7 @@ export default function App() {
   return (
     <ErrorBoundary>
       {route.view === 'chieu' && <ProjectorView />}
+      {route.view === 'xem' && <ReadOnlyShareView initialSlide={route.initialSlide} />}
       {route.view === 'dieu-hanh-sua' && <FullScreenEditorView />}
       {route.view === 'dieu-hanh' && (
         <ConsoleView autoRehearsal={route.autoRehearsal} />

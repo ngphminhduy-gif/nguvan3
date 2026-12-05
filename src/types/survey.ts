@@ -319,6 +319,7 @@ export interface SlideOverridePatch {
 export interface PresentationOverrides {
   version: 1;
   groupName?: string;
+  shareViewEnabled?: boolean;
   slides: Record<number, SlideOverridePatch>;
   updatedAtMs: number;
 }
@@ -395,6 +396,7 @@ export interface Round2Aggregation {
 export type AppRoute =
   | { view: 'picker' }
   | { view: 'chieu' }
+  | { view: 'xem'; initialSlide?: number }
   | { view: 'dieu-hanh'; autoRehearsal?: boolean }
   | { view: 'dieu-hanh-sua' }
   | { view: 'khao-sat'; round: 1 | 2 };

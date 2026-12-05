@@ -26,7 +26,7 @@ import {
 import { SlideImageLayoutShell } from './SlideImageLayoutFrames';
 import { CoverSlideS1 } from './CoverSlideS1';
 import { BronzeDrumHero, Decor, DecorSpaceStrip } from './Decor';
-import { DonutResultChart, HorizontalResultChart } from './ChartsPanel';
+import { HorizontalResultChart } from './ChartsPanel';
 import { EditableText } from './EditableText';
 import {
   CountUpStat,
@@ -51,7 +51,8 @@ import {
 import {
   aggregateRound1,
   aggregateRound2,
-  filterVisibleResponses
+  filterVisibleResponses,
+  sortChartDataDesc
 } from '../utils/surveyLogic';
 import { buildHashSurveyUrl, formatShortDisplayUrl } from '../utils/routing';
 import { collectImageCredits } from '../utils/presentationHelpers';
@@ -127,7 +128,9 @@ interface SlideCanvasProps {
   overrides?: PresentationOverrides;
   responses: SurveyResponseDoc[];
   assets: Partial<Record<SharedAssetSlotId, ImageAssetRecord>>;
-  viewerRole: 'projector' | 'console';
+  viewerRole: 'projector' | 'console' | 'viewer';
+  viewerStepByStep?: boolean;
+  viewerStaticPreview?: boolean;
   editMode?: boolean;
   showGrid?: boolean;
   selectedImageSlot?: SharedAssetSlotId | null;
@@ -177,7 +180,7 @@ const StaticQrCard: React.FC<{
   size: number;
   dark?: boolean;
   compact?: boolean;
-  viewerRole: 'projector' | 'console';
+  viewerRole: 'projector' | 'console' | 'viewer';
 }> = ({ url, size, dark = true, compact = false, viewerRole }) => {
   if (!url) {
     return (
@@ -202,7 +205,7 @@ const StaticQrCard: React.FC<{
   return (
     <div className="flex flex-col items-center">
       {/* Pure white card with >= 24px quiet zone, NO opacity/scale/blur animation */}
-      <div className={`bg-[#FFFFFF] ${compact ? 'p-3.5 shadow-md' : 'p-7 shadow-2xl'}`}>
+      <div className={`bg-[#FFFFFF] ${compact ? 'p-2.5 shadow-md' : 'p-7 shadow-2xl'}`}>
         <QRCodeSVG
           value={url}
           size={size}
@@ -214,8 +217,8 @@ const StaticQrCard: React.FC<{
         />
       </div>
       <p
-        className={`mt-3 text-center font-bold tracking-wide break-all ${
-          compact ? 'max-w-[260px] text-[22px]' : 'mt-5 max-w-[680px] text-[28px]'
+        className={`text-center font-bold tracking-wide break-all ${
+          compact ? 'mt-1.5 max-w-[240px] text-[19px] leading-tight' : 'mt-5 max-w-[680px] text-[28px]'
         } ${dark ? 'text-[#F6EEDC]' : 'text-[#1F1A17]'}`}
       >
         {shortUrl}
@@ -230,7 +233,8 @@ const SlideContentInner: React.FC<{
   live: LivePresentationState;
   responses: SurveyResponseDoc[];
   assets: Partial<Record<SharedAssetSlotId, ImageAssetRecord>>;
-  viewerRole: 'projector' | 'console';
+  viewerRole: 'projector' | 'console' | 'viewer';
+  viewerStepByStep?: boolean;
   isEditing: boolean;
   selectedImageSlot?: SharedAssetSlotId | null;
   selectedElement?: SelectedEditorElement;
@@ -257,6 +261,7 @@ const SlideContentInner: React.FC<{
   responses,
   assets,
   viewerRole,
+  viewerStepByStep = false,
   isEditing,
   selectedImageSlot,
   selectedElement,
@@ -275,14 +280,17 @@ const SlideContentInner: React.FC<{
   const prefersReduced = useReducedMotion();
   const effects = def.effects ?? {};
   const isDisabled = Boolean(effects.disabled);
-  const reduceMotion = Boolean(prefersReduced || isDisabled || isEditing);
-  const isProjector = viewerRole === 'projector';
+  const isViewer = viewerRole === 'viewer';
+  const isAnimatedSteps = viewerRole === 'projector' || (isViewer && viewerStepByStep);
+  const reduceMotion = Boolean(prefersReduced || isDisabled || isEditing || (isViewer && !viewerStepByStep));
+  const isProjector = isAnimatedSteps;
 
   const slide = def.number;
-  const step = isEditing
-    ? Math.max(def.stepsCount, live.step ?? 0)
-    : (live.step ?? (def.stepsCount > 0 ? 1 : 0));
-  const highlight = isEditing ? 0 : (live.highlight ?? 0);
+  const step =
+    isEditing || (isViewer && !viewerStepByStep)
+      ? Math.max(def.stepsCount, 10)
+      : (live.step ?? 0);
+  const highlight = isEditing || isViewer ? 0 : (live.highlight ?? 0);
   const staggerMs = effects.staggerMs ?? MOTION_TOKENS.staggerMs;
   const speed = effects.speed ?? 'medium';
 
@@ -796,11 +804,11 @@ const SlideContentInner: React.FC<{
                 layoutId={card.layoutId ? lid(card.layoutId) : undefined}
                 effect={effects.revealEffect ?? 'zoom-pop'}
                 disabled={reduceMotion}
-                speed={speed}
+                speed="medium"
                 staggerMs={85}
                 visible={step >= idx + 1}
                 dimWhenHidden={true}
-                staggerIndex={idx}
+                staggerIndex={0}
                 highlightIndex={idx + 1}
                 activeHighlight={highlight}
                 style={getCardStyle(card.id)}
@@ -929,9 +937,9 @@ const SlideContentInner: React.FC<{
                 key={idx}
                 effect="zoom-pop"
                 disabled={reduceMotion}
-                speed={speed}
+                speed="medium"
                 staggerMs={100}
-                staggerIndex={idx}
+                staggerIndex={0}
                 visible={stepReached}
                 dimWhenHidden={true}
                 highlightIndex={idx + 1}
@@ -1060,20 +1068,27 @@ const SlideContentInner: React.FC<{
 
         <DecorSpaceStrip id="dongSon6" color="#C8963E" className="h-[48px] w-full shrink-0 opacity-60" />
 
-        {/* Dải thanh tiến trình "~80% dân số" + Nguồn ở góc */}
+        {/* Dải thanh tiến trình "~80% dân số" (hiện cùng ô đầu) + Nguồn ở góc */}
         <div className="flex shrink-0 flex-col gap-3">
-          <div className="flex items-center gap-8 rounded-[24px] border border-[#C8963E]/60 bg-[#FBF8F1]/92 px-9 py-4 shadow-xs">
+          <Reveal
+            effect="float-in"
+            disabled={reduceMotion}
+            speed="medium"
+            visible={step >= 1}
+            dimWhenHidden={true}
+            className="flex items-center gap-8 rounded-[24px] border border-[#C8963E]/60 bg-[#FBF8F1]/92 px-9 py-4 shadow-xs"
+          >
             <span className="shrink-0 text-[28px] font-bold text-[#1F1A17]">
               Tỉ lệ tiếp cận Internet
             </span>
             <div className="relative h-6 flex-1 overflow-hidden rounded-full bg-[#EDE2C8]">
               <motion.div
                 initial={reduceMotion || !isProjector ? false : { scaleX: 0 }}
-                animate={{ scaleX: step >= 1 || !isProjector ? 0.8 : 0.04 }}
+                animate={{ scaleX: step >= 1 ? 0.8 : 0 }}
                 transition={
                   reduceMotion
                     ? { duration: MOTION_TOKENS.duration.reduced }
-                    : { duration: MOTION_TOKENS.duration.slow, ease: MORPH_EASE }
+                    : { duration: 0.6, ease: MORPH_EASE }
                 }
                 style={{ transformOrigin: 'left center' }}
                 className="h-full w-full rounded-full bg-gradient-to-r from-[#2F6F6B] to-[#C8963E]"
@@ -1082,7 +1097,7 @@ const SlideContentInner: React.FC<{
             <span className="tabular-nums font-display shrink-0 text-[38px] font-extrabold text-[#2F6F6B]">
               ~80% dân số
             </span>
-          </div>
+          </Reveal>
 
           <div className="text-right text-[24px] italic text-[#1F1A17]/80">
             {renderEditable(
@@ -1114,9 +1129,26 @@ const SlideContentInner: React.FC<{
           <BronzeDrumHero className="h-[460px] w-[460px]" spin={false} />
         </div>
 
-        {/* Static QR column — NO Framer Motion zoom/opacity/scale/rotate wrapper! */}
+        {/* Static QR column — replaced with read-only notice on #/xem */}
         <div className="relative z-10 col-span-5 flex h-full flex-col items-center justify-center">
-          <StaticQrCard url={surveyUrl} size={500} dark={true} viewerRole={viewerRole} />
+          {isViewer ? (
+            <div
+              data-testid="viewer-qr-disabled"
+              className="flex h-[520px] w-[520px] flex-col items-center justify-center gap-5 rounded-[32px] border-2 border-[#C8963E]/60 bg-[#2A231F]/95 px-10 text-center shadow-2xl"
+            >
+              <div className="flex h-20 w-20 items-center justify-center rounded-2xl border border-[#C8963E]/50 bg-[#C8963E]/15 text-[#E3B462]">
+                <ShieldAlert className="h-11 w-11" strokeWidth={1.8} />
+              </div>
+              <p className="font-display text-[42px] leading-snug font-extrabold text-[#F6EEDC]">
+                Khảo sát chỉ mở trong buổi trình bày
+              </p>
+              <p className="text-[26px] leading-relaxed font-medium text-[#E3B462]/90">
+                Trang xem nội bộ chỉ hiển thị nội dung tham khảo.
+              </p>
+            </div>
+          ) : (
+            <StaticQrCard url={surveyUrl} size={500} dark={true} viewerRole={viewerRole} />
+          )}
         </div>
 
         {/* Info column — fade-only, zero scale/shake */}
@@ -1230,12 +1262,13 @@ const SlideContentInner: React.FC<{
     );
   }
 
-  // SLIDE 5 — Kết quả Khảo sát 1 (3 biểu đồ cùng cỡ chiếm đủ chiều ngang + dải câu kết + QR nhỏ tĩnh góc dưới)
+  // SLIDE 5 — Kết quả Khảo sát 1 (3 biểu đồ thanh ngang 3 cột bằng nhau + câu kết từng bước + QR cố định góc dưới)
   if (slide === 5) {
     const surveyUrl = buildHashSurveyUrl(live.publicUrl, 1);
     const animateCharts = isProjector && Boolean(effects.chartGrow) && !reduceMotion;
     const chartTitles4: string[] = def.chartTitles4 ?? DEFAULT_CHART_TITLES_4;
-    const titlePx = getAdaptiveTitlePx(def.title);
+    const titlePx = getAdaptiveTitlePx(def.title, hasSideImageSplit);
+    const chartDatasets = [r1Agg.hours, r1Agg.culture, r1Agg.view];
 
     const topView = [...r1Agg.view].sort((a, b) => b.count - a.count)[0];
     const takeawaySummary =
@@ -1245,7 +1278,7 @@ const SlideContentInner: React.FC<{
         : `Dữ liệu khảo sát trực tiếp của lớp (${r1Agg.totalResponses}/${live.classSize} bạn) làm cơ sở phân tích Bệ phóng & Lực cản.`);
 
     return wrapWithImageLayout(
-      <div className="flex h-full flex-col justify-between gap-4 px-[80px] pt-[56px] pb-[84px]">
+      <div className="flex h-full flex-col justify-between gap-3 px-[68px] pt-[46px] pb-[78px]">
         <div className="flex shrink-0 items-center justify-between gap-6">
           <div>
             <RedSealStamp
@@ -1259,7 +1292,7 @@ const SlideContentInner: React.FC<{
             />
             <h2
               style={{ fontSize: titlePx }}
-              className="font-display mt-2 leading-[1.1] font-extrabold text-[#1F1A17]"
+              className="font-display mt-1.5 leading-[1.08] font-extrabold text-[#1F1A17]"
             >
               {renderEditable('title', def.title, FIELD_CHAR_LIMITS.title, (p, f) => commitField('title', p, f))}
             </h2>
@@ -1269,79 +1302,88 @@ const SlideContentInner: React.FC<{
             layout={Boolean(lid('survey1-header-card'))}
             layoutId={lid('survey1-header-card')}
             transition={{ layout: { duration: MOTION_TOKENS.duration.slow, ease: MORPH_EASE } }}
-            className="tabular-nums shrink-0 rounded-[20px] bg-[#2F6F6B] px-8 py-4 text-[34px] font-bold text-[#F6EEDC] shadow-md"
+            className="tabular-nums shrink-0 rounded-[20px] bg-[#2F6F6B] px-7 py-3.5 text-[32px] font-bold text-[#F6EEDC] shadow-md"
           >
             Đã có {r1Agg.totalResponses} bạn trả lời
           </motion.div>
         </div>
 
-        <DecorSpaceStrip id="dongSon4" color="#C8963E" className="h-[40px] w-full shrink-0 opacity-55" />
+        <DecorSpaceStrip id="dongSon4" color="#C8963E" className="h-[26px] w-full shrink-0 opacity-55" />
 
-        <Reveal
-          effect={effects.revealEffect ?? 'stagger'}
-          disabled={reduceMotion}
-          speed={speed}
-          visible={step >= 1}
-          highlightIndex={1}
-          activeHighlight={highlight}
-          className="grid flex-1 grid-cols-3 items-stretch gap-8"
-        >
-          <HorizontalResultChart
-            title={chartTitles4[0] ?? DEFAULT_CHART_TITLES_4[0]}
-            titleNode={renderEditable(
-              'chartTitles4:0',
-              chartTitles4[0] ?? DEFAULT_CHART_TITLES_4[0],
-              FIELD_CHAR_LIMITS.chartTitle,
-              (p, f) => commitArrayItem('chartTitles4', chartTitles4, 0, p, f),
-              { singleLine: true }
-            )}
-            data={r1Agg.hours}
-            labelWidth={150}
-            fontSize={28}
-            animate={animateCharts}
-            visible={step >= 1}
-            staggerMs={staggerMs}
-          />
-          <HorizontalResultChart
-            title={chartTitles4[1] ?? DEFAULT_CHART_TITLES_4[1]}
-            titleNode={renderEditable(
-              'chartTitles4:1',
-              chartTitles4[1] ?? DEFAULT_CHART_TITLES_4[1],
-              FIELD_CHAR_LIMITS.chartTitle,
-              (p, f) => commitArrayItem('chartTitles4', chartTitles4, 1, p, f),
-              { singleLine: true }
-            )}
-            data={r1Agg.culture}
-            labelWidth={176}
-            fontSize={28}
-            animate={animateCharts}
-            visible={step >= 1}
-            staggerMs={staggerMs}
-          />
-          <DonutResultChart
-            title={chartTitles4[2] ?? DEFAULT_CHART_TITLES_4[2]}
-            titleNode={renderEditable(
-              'chartTitles4:2',
-              chartTitles4[2] ?? DEFAULT_CHART_TITLES_4[2],
-              FIELD_CHAR_LIMITS.chartTitle,
-              (p, f) => commitArrayItem('chartTitles4', chartTitles4, 2, p, f),
-              { singleLine: true }
-            )}
-            data={r1Agg.view}
-            height={220}
-            fontSize={26}
-          />
-        </Reveal>
-
-        <div className="flex shrink-0 items-center gap-7">
-          <div className="flex flex-1 items-center rounded-[24px] border border-[#C8963E]/65 bg-[#2F6F6B] px-9 py-5 text-[32px] leading-snug font-bold text-[#F6EEDC] shadow-md">
-            {takeawaySummary}
+        {isViewer && r1Agg.totalResponses === 0 ? (
+          <div
+            data-testid="viewer-empty-results-r1"
+            className="flex flex-1 flex-col items-center justify-center rounded-[24px] border-2 border-dashed border-[#C8963E]/60 bg-[#FBF8F1]/90 px-10 text-center"
+          >
+            <p className="font-display text-[54px] font-extrabold text-[#1F1A17]">
+              Chưa có kết quả
+            </p>
+            <p className="mt-3 text-[28px] font-medium text-[#1F1A17]/70">
+              Dữ liệu khảo sát Vòng 1 sẽ hiển thị tại đây sau khi lớp tham gia trả lời.
+            </p>
           </div>
-          {surveyUrl && (
+        ) : (
+          <div className="grid flex-1 grid-cols-3 items-stretch gap-7">
+            {chartDatasets.map((chartData, cIdx) => {
+              const chartStep = cIdx + 1;
+              const chartVisible = step >= chartStep;
+              const defaultChartTitle = chartTitles4[cIdx] ?? DEFAULT_CHART_TITLES_4[cIdx];
+
+              return (
+                <Reveal
+                  key={cIdx}
+                  effect="float-in"
+                  disabled={reduceMotion}
+                  speed="medium"
+                  visible={chartVisible}
+                  dimWhenHidden={true}
+                  highlightIndex={chartStep}
+                  activeHighlight={highlight}
+                  className="h-full min-w-0"
+                >
+                  <HorizontalResultChart
+                    title={defaultChartTitle}
+                    titleNode={renderEditable(
+                      `chartTitles4:${cIdx}`,
+                      defaultChartTitle,
+                      FIELD_CHAR_LIMITS.chartTitle,
+                      (p, f) => commitArrayItem('chartTitles4', chartTitles4, cIdx, p, f),
+                      { singleLine: true }
+                    )}
+                    data={chartData}
+                    titleFontSize={40}
+                    fontSize={hasSideImageSplit ? 28 : 30}
+                    numberFontSize={hasSideImageSplit ? 30 : 36}
+                    animate={animateCharts}
+                    visible={chartVisible}
+                    staggerMs={staggerMs}
+                  />
+                </Reveal>
+              );
+            })}
+          </div>
+        )}
+
+        <div className="flex shrink-0 items-center gap-6">
+          <Reveal
+            effect="float-in"
+            disabled={reduceMotion}
+            speed="medium"
+            visible={isViewer && r1Agg.totalResponses === 0 ? true : step >= 4}
+            dimWhenHidden={!(isViewer && r1Agg.totalResponses === 0)}
+            highlightIndex={4}
+            activeHighlight={highlight}
+            className="min-w-0 flex-1"
+          >
+            <div className="flex items-center rounded-[24px] border border-[#C8963E]/65 bg-[#2F6F6B] px-8 py-4 text-[30px] leading-snug font-bold text-[#F6EEDC] shadow-md">
+              {isViewer && r1Agg.totalResponses === 0 ? 'Chưa có kết quả khảo sát Vòng 1.' : takeawaySummary}
+            </div>
+          </Reveal>
+          {!isViewer && surveyUrl && (
             <div className="shrink-0">
               <StaticQrCard
                 url={surveyUrl}
-                size={126}
+                size={102}
                 dark={false}
                 compact
                 viewerRole={viewerRole}
@@ -1422,8 +1464,8 @@ const SlideContentInner: React.FC<{
                 layoutId={card.layoutId ? lid(card.layoutId) : undefined}
                 effect={effects.revealEffect ?? 'stagger'}
                 disabled={reduceMotion}
-                speed={speed}
-                staggerIndex={idx}
+                speed="medium"
+                staggerIndex={0}
                 staggerMs={staggerMs}
                 enterY={40}
                 stationaryMorph={activePairEffect === 'tone-morph'}
@@ -1630,8 +1672,8 @@ const SlideContentInner: React.FC<{
                   layoutId={card.layoutId ? lid(card.layoutId) : undefined}
                   effect={effects.revealEffect ?? 'stagger'}
                   disabled={reduceMotion}
-                  speed={speed}
-                  staggerIndex={idx}
+                  speed="medium"
+                  staggerIndex={0}
                   staggerMs={staggerMs}
                   stationaryMorph={activePairEffect === 'tone-morph'}
                   visible={step >= idx + 1}
@@ -1820,9 +1862,10 @@ const SlideContentInner: React.FC<{
               >
                 <Reveal
                   layoutId={col.layoutId ? lid(col.layoutId) : undefined}
-                  effect={isA ? 'slide-from-left' : 'slide-from-right'}
+                  effect="float-in"
                   disabled={reduceMotion || activePairEffect === 'merge-columns'}
-                  speed={speed}
+                  speed="medium"
+                  staggerIndex={0}
                   visible={step >= idx + 1}
                   dimWhenHidden={true}
                   highlightIndex={idx + 1}
@@ -1902,7 +1945,14 @@ const SlideContentInner: React.FC<{
         </div>
 
         {/* Dải ngang "Gia đình và nhà trường đồng hành" + viền hoa văn dưới (mau-2) */}
-        <div
+        <Reveal
+          effect="float-in"
+          disabled={reduceMotion}
+          speed="medium"
+          visible={step >= cols.length + 1}
+          dimWhenHidden={true}
+          highlightIndex={cols.length + 1}
+          activeHighlight={highlight}
           className={`relative z-10 flex shrink-0 items-center justify-center gap-5 rounded-[24px] border border-[#C8963E]/70 bg-gradient-to-r from-[#EDE2C8]/90 via-[#FBF8F1]/95 to-[#EDE2C8]/90 px-9 shadow-xs ${
             compactS8 ? 'py-2' : 'py-3.5'
           }`}
@@ -1911,7 +1961,7 @@ const SlideContentInner: React.FC<{
           <span className="font-display text-[34px] font-extrabold text-[#1F1A17]">
             Gia đình và nhà trường đồng hành
           </span>
-        </div>
+        </Reveal>
 
         <DecorSpaceStrip
           id="daiHoaVan2"
@@ -1921,16 +1971,17 @@ const SlideContentInner: React.FC<{
     );
   }
 
-  // SLIDE 10 — Kết quả Khảo sát 2 (thanh ngang >= 70% chiều cao, nhãn 34px, số tổng lớn bên phải)
+  // SLIDE 10 — Kết quả Khảo sát 2 (4 hàng cao bằng nhau lấp đầy khung, sắp xếp giảm dần, nhãn >= 36px, số tổng >= 120px)
   if (slide === 10) {
     const animateCharts = isProjector && Boolean(effects.chartGrow) && !reduceMotion;
     const chartTitle11 = def.chartTitle11 ?? DEFAULT_CHART_TITLE_11;
     const commitPrefix = def.commitSummaryPrefix11 ?? DEFAULT_COMMIT_PREFIX_11;
     const titlePx = getAdaptiveTitlePx(def.title, hasSideImageSplit);
+    const sortedActions = sortChartDataDesc(r2Agg.actions);
 
     return wrapWithImageLayout(
       <div
-        className={`flex h-full flex-col justify-between px-[80px] pt-[56px] pb-[84px] ${
+        className={`flex h-full flex-col justify-between px-[80px] pt-[50px] pb-[80px] ${
           hasSideImageSplit ? 'gap-3' : 'gap-4'
         }`}
       >
@@ -1963,90 +2014,116 @@ const SlideContentInner: React.FC<{
           </motion.div>
         </div>
 
-        <DecorSpaceStrip id="dongSon4" color="#C8963E" className="h-[40px] w-full shrink-0 opacity-55" />
+        <DecorSpaceStrip id="dongSon4" color="#C8963E" className="h-[32px] w-full shrink-0 opacity-55" />
 
-        <Reveal
-          effect="float-in"
-          disabled={reduceMotion}
-          speed={speed}
-          visible={step >= 1}
-          highlightIndex={1}
-          activeHighlight={highlight}
-          className={
-            hasSideImageSplit
-              ? 'flex flex-1 flex-col gap-5'
-              : 'grid flex-1 grid-cols-12 items-stretch gap-9'
-          }
-        >
-          <div className={hasSideImageSplit ? 'flex flex-1' : 'col-span-8 flex'}>
-            <HorizontalResultChart
-              title={chartTitle11}
-              titleNode={renderEditable(
-                'chartTitle11',
-                chartTitle11,
-                FIELD_CHAR_LIMITS.chartTitle,
-                (p, f) => commitField('chartTitle11', p, f),
-                { singleLine: true }
-              )}
-              data={r2Agg.actions}
-              height={hasSideImageSplit ? 340 : 480}
-              labelWidth={hasSideImageSplit ? 310 : 370}
-              fontSize={34}
-              animate={animateCharts}
-              visible={step >= 1}
-              staggerMs={staggerMs}
-              className="w-full"
-            />
-          </div>
-
+        {isViewer && r2Agg.totalRespondents === 0 ? (
           <div
+            data-testid="viewer-empty-results-r2"
+            className="flex flex-1 flex-col items-center justify-center rounded-[24px] border-2 border-dashed border-[#C8963E]/60 bg-[#FBF8F1]/90 px-10 text-center"
+          >
+            <p className="font-display text-[54px] font-extrabold text-[#1F1A17]">
+              Chưa có kết quả
+            </p>
+            <p className="mt-3 text-[28px] font-medium text-[#1F1A17]/70">
+              Dữ liệu khảo sát Vòng 2 sẽ hiển thị tại đây sau khi lớp tham gia trả lời.
+            </p>
+          </div>
+        ) : (
+          <Reveal
+            effect="float-in"
+            disabled={reduceMotion}
+            speed="medium"
+            visible={step >= 1}
+            dimWhenHidden={true}
+            highlightIndex={1}
+            activeHighlight={highlight}
             className={
               hasSideImageSplit
-                ? 'flex shrink-0 items-center justify-between rounded-[24px] border-2 border-[#C8963E]/65 bg-[#1F1A17] px-8 py-4 text-[#F6EEDC] shadow-lg'
-                : 'col-span-4 flex flex-col items-center justify-center rounded-[24px] border-2 border-[#C8963E]/65 bg-[#1F1A17] px-8 py-10 text-center text-[#F6EEDC] shadow-[0_18px_40px_rgba(31,26,23,0.22)]'
+                ? 'flex flex-1 flex-col gap-4'
+                : 'grid flex-1 grid-cols-12 items-stretch gap-8'
             }
           >
-            <div>
-              <div className="text-[32px] leading-snug font-bold text-[#F6EEDC]/90">
-                {renderEditable(
-                  'commitSummaryPrefix11',
-                  commitPrefix,
+            <div className={hasSideImageSplit ? 'flex flex-1' : 'col-span-8 flex h-full'}>
+              <HorizontalResultChart
+                title={chartTitle11}
+                titleNode={renderEditable(
+                  'chartTitle11',
+                  chartTitle11,
                   FIELD_CHAR_LIMITS.chartTitle,
-                  (p, f) => commitField('commitSummaryPrefix11', p, f),
-                  { dark: true, singleLine: true }
+                  (p, f) => commitField('chartTitle11', p, f),
+                  { singleLine: true }
+                )}
+                data={sortedActions}
+                titleFontSize={42}
+                fontSize={hasSideImageSplit ? 32 : 36}
+                numberFontSize={hasSideImageSplit ? 32 : 36}
+                equalHeightRows={true}
+                showCommitmentLabel={true}
+                animate={animateCharts}
+                visible={step >= 1}
+                staggerMs={staggerMs}
+                className="w-full"
+              />
+            </div>
+
+            <div
+              className={
+                hasSideImageSplit
+                  ? 'flex shrink-0 items-center justify-between gap-4 rounded-[24px] border-2 border-[#C8963E]/65 bg-[#1F1A17] px-8 py-3.5 text-[#F6EEDC] shadow-lg'
+                  : 'col-span-4 flex flex-col items-center justify-center rounded-[24px] border-2 border-[#C8963E]/65 bg-[#1F1A17] px-8 py-10 text-center text-[#F6EEDC] shadow-[0_18px_40px_rgba(31,26,23,0.22)]'
+              }
+            >
+              <div>
+                <div className="text-[32px] leading-snug font-bold text-[#F6EEDC]/90">
+                  {renderEditable(
+                    'commitSummaryPrefix11',
+                    commitPrefix,
+                    FIELD_CHAR_LIMITS.chartTitle,
+                    (p, f) => commitField('commitSummaryPrefix11', p, f),
+                    { dark: true, singleLine: true }
+                  )}
+                </div>
+                <div className="mt-1 text-[24px] font-semibold text-[#E3B462]">
+                  Tổng số hành động cam kết
+                </div>
+                {hasSideImageSplit && (
+                  <div className="mt-1 text-[24px] font-semibold text-[#F6EEDC]/80">
+                    Từ {r2Agg.totalRespondents} / {live.classSize} bạn trong lớp
+                  </div>
                 )}
               </div>
-              {hasSideImageSplit && (
-                <div className="mt-1 text-[26px] font-semibold text-[#F6EEDC]/80">
+              <div
+                className={`tabular-nums font-display font-extrabold text-[#E3B462] ${
+                  hasSideImageSplit ? 'text-[120px] leading-none' : 'my-4 text-[168px] leading-none'
+                }`}
+              >
+                <CountUpStat
+                  target={r2Agg.totalActionsCommitted}
+                  durationMs={600}
+                  animate={animateCharts}
+                  visible={step >= 1}
+                />
+              </div>
+              <div className={hasSideImageSplit ? 'text-[34px] font-extrabold text-[#F6EEDC]' : 'text-[40px] font-extrabold text-[#F6EEDC]'}>
+                hành động
+              </div>
+              {!hasSideImageSplit && (
+                <div className="mt-6 w-full border-t border-[#C8963E]/35 pt-5 text-[28px] font-semibold text-[#F6EEDC]/80">
                   Từ {r2Agg.totalRespondents} / {live.classSize} bạn trong lớp
                 </div>
               )}
             </div>
-            <div
-              className={`tabular-nums font-display font-extrabold text-[#E3B462] ${
-                hasSideImageSplit ? 'text-[96px] leading-none' : 'my-5 text-[168px] leading-none'
-              }`}
-            >
-              {r2Agg.totalActionsCommitted}
-            </div>
-            <div className={hasSideImageSplit ? 'text-[34px] font-extrabold text-[#F6EEDC]' : 'text-[40px] font-extrabold text-[#F6EEDC]'}>
-              hành động
-            </div>
-            {!hasSideImageSplit && (
-              <div className="mt-6 w-full border-t border-[#C8963E]/35 pt-5 text-[28px] font-semibold text-[#F6EEDC]/80">
-                Từ {r2Agg.totalRespondents} / {live.classSize} bạn trong lớp
-              </div>
-            )}
-          </div>
-        </Reveal>
+          </Reveal>
+        )}
       </div>
     );
   }
 
-  // SLIDE 11 — Ý nghĩa thuyết trình & Kết thúc (Nền tối, trái thẻ ý nghĩa, phải khung trích dẫn 52-56px, dải 3 từ khóa, nguồn 24px)
+  // SLIDE 11 — Ý nghĩa thuyết trình & Kết thúc (1: Ý nghĩa, 2: Thông điệp, 3-5: 3 từ khóa, bước 5 kèm Nguồn ảnh)
   const cards11 = def.cards ?? [];
   const credits = collectImageCredits(assets, ALLOWED_ASSET_SLOTS);
   const messageStep = Math.max(2, cards11.length + 1);
+  const lastStep11 = messageStep + 3;
   const titlePx11 = getAdaptiveTitlePx(def.title);
 
   return wrapWithImageLayout(
@@ -2130,10 +2207,11 @@ const SlideContentInner: React.FC<{
                 key={card.id}
                 effect={effects.revealEffect ?? 'stagger'}
                 disabled={reduceMotion}
-                speed={speed}
-                staggerIndex={idx}
+                speed="medium"
+                staggerIndex={0}
                 staggerMs={staggerMs}
                 visible={step >= idx + 1}
+                dimWhenHidden={true}
                 highlightIndex={idx + 1}
                 activeHighlight={highlight}
                 style={getCardStyle(card.id)}
@@ -2184,12 +2262,13 @@ const SlideContentInner: React.FC<{
         </div>
 
         <Reveal
-          effect="stagger"
+          effect="float-in"
           disabled={reduceMotion}
-          speed={speed}
-          staggerIndex={cards11.length}
+          speed="medium"
+          staggerIndex={0}
           staggerMs={staggerMs}
           visible={step >= messageStep}
+          dimWhenHidden={true}
           highlightIndex={messageStep}
           activeHighlight={highlight}
           className="col-span-6 flex"
@@ -2212,7 +2291,7 @@ const SlideContentInner: React.FC<{
                 effect="underline-sweep"
                 underlineColor="#C8963E"
                 disabled={reduceMotion}
-                speed={speed}
+                speed="medium"
                 visible={step >= messageStep}
               >
                 {renderEditable(
@@ -2237,43 +2316,56 @@ const SlideContentInner: React.FC<{
         </Reveal>
       </div>
 
-      {/* Dải 3 từ khóa + tem giấy dó hoa văn mau-2 + Nguồn ảnh/họa tiết (>= 24px) */}
-      <Reveal
-        effect="stagger"
-        disabled={reduceMotion}
-        speed={speed}
-        staggerIndex={1}
-        staggerMs={100}
-        visible={step >= messageStep}
-        className="relative z-10 flex shrink-0 flex-col gap-3"
-      >
+      {/* Dải 3 từ khóa (từng bước) + tem giấy dó & Nguồn ảnh/họa tiết (hiện cùng bước cuối) */}
+      <div className="relative z-10 flex shrink-0 flex-col gap-3">
         <div className="grid grid-cols-3 gap-6">
-          {['Bản lĩnh', 'Đối thoại', 'Bản sắc'].map((kw, kIdx) => (
-            <div
-              key={kw}
-              className="rounded-[20px] border border-[#C8963E]/50 bg-[#2A231F]/85 py-3 text-center font-display text-[32px] font-extrabold tracking-wide text-[#E3B462]"
-            >
-              0{kIdx + 1} · {kw}
+          {['Bản lĩnh', 'Đối thoại', 'Bản sắc'].map((kw, kIdx) => {
+            const kwStep = messageStep + 1 + kIdx;
+            return (
+              <Reveal
+                key={kw}
+                effect="zoom-pop"
+                disabled={reduceMotion}
+                speed="medium"
+                staggerIndex={0}
+                visible={step >= kwStep}
+                dimWhenHidden={true}
+                highlightIndex={kwStep}
+                activeHighlight={highlight}
+                className="rounded-[20px] border border-[#C8963E]/50 bg-[#2A231F]/85 py-3 text-center font-display text-[32px] font-extrabold tracking-wide text-[#E3B462]"
+              >
+                0{kIdx + 1} · {kw}
+              </Reveal>
+            );
+          })}
+        </div>
+
+        <Reveal
+          effect="float-in"
+          disabled={reduceMotion}
+          speed="medium"
+          staggerIndex={0}
+          visible={step >= lastStep11}
+          dimWhenHidden={true}
+          className="flex flex-col gap-2"
+        >
+          <Decor
+            id="mau2DaiDuoi"
+            darkStamp
+            className="h-[58px] self-center shrink-0"
+          />
+
+          <div className="border-t border-[#F6EEDC]/20 pt-2.5 text-[24px] leading-snug text-[#F6EEDC]/90">
+            <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+              <span className="font-bold text-[#E3B462]">Nguồn ảnh/họa tiết:</span>
+              <span>{DECOR_ATTRIBUTION_CREDITS.join(' · ')}</span>
+              {credits.map((c) => (
+                <span key={c.slotId}>· {c.caption}</span>
+              ))}
             </div>
-          ))}
-        </div>
-
-        <Decor
-          id="mau2DaiDuoi"
-          darkStamp
-          className="h-[58px] self-center shrink-0"
-        />
-
-        <div className="border-t border-[#F6EEDC]/20 pt-2.5 text-[24px] leading-snug text-[#F6EEDC]/90">
-          <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-            <span className="font-bold text-[#E3B462]">Nguồn ảnh/họa tiết:</span>
-            <span>{DECOR_ATTRIBUTION_CREDITS.join(' · ')}</span>
-            {credits.map((c) => (
-              <span key={c.slotId}>· {c.caption}</span>
-            ))}
           </div>
-        </div>
-      </Reveal>
+        </Reveal>
+      </div>
     </div>
   );
 };
@@ -2285,6 +2377,8 @@ export const SlideCanvas: React.FC<SlideCanvasProps> = React.memo(
     responses,
     assets,
     viewerRole,
+    viewerStepByStep = false,
+    viewerStaticPreview = false,
     editMode = false,
     showGrid = false,
     selectedImageSlot,
@@ -2513,6 +2607,7 @@ export const SlideCanvas: React.FC<SlideCanvasProps> = React.memo(
       live,
       responses,
       assets,
+      viewerStepByStep,
       isEditing,
       selectedImageSlot,
       selectedElement,
@@ -2661,6 +2756,38 @@ export const SlideCanvas: React.FC<SlideCanvasProps> = React.memo(
             <div ref={stageContentRef} className="relative z-10 h-full w-full">
               <SlideContentInner {...sharedInnerProps} viewerRole="console" />
             </div>
+          ) : viewerRole === 'viewer' ? (
+            viewerStaticPreview || prefersReduced ? (
+              <div
+                ref={stageContentRef}
+                key={live.slide}
+                className="relative z-10 h-full w-full"
+              >
+                <SlideContentInner
+                  {...sharedInnerProps}
+                  viewerRole="viewer"
+                  isEditing={false}
+                />
+              </div>
+            ) : (
+              <AnimatePresence initial={false}>
+                <motion.div
+                  ref={stageContentRef}
+                  key={live.slide}
+                  initial={{ opacity: 0 }}
+                  animate={{ opacity: 1, transition: { duration: 0.25, ease: MORPH_EASE } }}
+                  exit={{ opacity: 0, transition: { duration: 0.25, ease: MORPH_EASE } }}
+                  style={{ willChange: 'opacity' }}
+                  className="absolute inset-0 z-10 h-full w-full"
+                >
+                  <SlideContentInner
+                    {...sharedInnerProps}
+                    viewerRole="viewer"
+                    isEditing={false}
+                  />
+                </motion.div>
+              </AnimatePresence>
+            )
           ) : (
             <LayoutGroup id="projector-morph-group">
               {reduceMotion ? (
@@ -2711,7 +2838,7 @@ export const SlideCanvas: React.FC<SlideCanvasProps> = React.memo(
           )}
         </SlideAnimationSafetyBoundary>
 
-        {viewerRole === 'console' && (
+        {(viewerRole === 'console' || viewerRole === 'viewer') && (
           <FivePartTracker
             activePart={def.partIndex}
             dark={isDarkSlide}

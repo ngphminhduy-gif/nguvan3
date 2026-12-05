@@ -17,6 +17,15 @@ export function parseHashRoute(hash: string, search = ''): AppRoute {
   if (normalized === '/chieu') {
     return { view: 'chieu' };
   }
+  if (normalized === '/xem') {
+    return { view: 'xem' };
+  }
+  const xemMatch = normalized.match(/^\/xem\/(\d+)$/);
+  if (xemMatch) {
+    const num = parseInt(xemMatch[1], 10);
+    const clamped = Math.max(1, Math.min(11, Number.isFinite(num) ? num : 1));
+    return { view: 'xem', initialSlide: clamped };
+  }
   if (normalized === '/dieu-hanh/sua') {
     return { view: 'dieu-hanh-sua' };
   }
@@ -84,6 +93,45 @@ export function buildHashSurveyUrl(publicUrl: string, round: 1 | 2): string {
   const normalized = normalizePublicBaseUrl(publicUrl);
   if (!normalized) return '';
   return `${normalized}/#/khao-sat/${round}`;
+}
+
+export function buildHashShareViewUrl(publicUrl: string): string {
+  const normalized = normalizePublicBaseUrl(publicUrl);
+  if (!normalized) return '';
+  return `${normalized}/#/xem`;
+}
+
+const VIEWER_LOCK_STORAGE_KEY = 'nv12_viewer_session_locked_v1';
+
+export function isViewerSessionLocked(): boolean {
+  if (typeof window === 'undefined') return false;
+  try {
+    return window.sessionStorage.getItem(VIEWER_LOCK_STORAGE_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
+export function lockViewerSession(): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.sessionStorage.setItem(VIEWER_LOCK_STORAGE_KEY, '1');
+  } catch {
+    // ignore storage errors in restricted browsers
+  }
+}
+
+export function isReadOnlyShareHash(hash?: string): boolean {
+  const target =
+    typeof hash === 'string'
+      ? hash
+      : typeof window !== 'undefined'
+        ? window.location.hash
+        : '';
+  if (parseHashRoute(target).view === 'xem') {
+    return true;
+  }
+  return typeof hash !== 'string' && isViewerSessionLocked();
 }
 
 export function formatShortDisplayUrl(fullUrl: string): string {
