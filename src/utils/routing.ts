@@ -1,0 +1,91 @@
+import type { AppRoute, PublicUrlValidation } from '../types/survey';
+
+export function parseHashRoute(hash: string, search = ''): AppRoute {
+  // Support legacy query link if opened by accident
+  if (search) {
+    const params = new URLSearchParams(search);
+    if (params.get('view') === 'survey') {
+      return { view: 'khao-sat', round: params.get('round') === '2' ? 2 : 1 };
+    }
+  }
+
+  const raw = (hash || '#/').replace(/^#/, '');
+  const [pathPart, queryPart] = raw.split('?');
+  const normalized = pathPart.replace(/\/+$/, '') || '/';
+  const queryParams = new URLSearchParams(queryPart ?? '');
+
+  if (normalized === '/chieu') {
+    return { view: 'chieu' };
+  }
+  if (normalized === '/dieu-hanh/sua') {
+    return { view: 'dieu-hanh-sua' };
+  }
+  if (normalized === '/dieu-hanh') {
+    return {
+      view: 'dieu-hanh',
+      autoRehearsal: queryParams.get('rehearsal') === '1'
+    };
+  }
+  if (normalized === '/khao-sat/1') {
+    return { view: 'khao-sat', round: 1 };
+  }
+  if (normalized === '/khao-sat/2') {
+    return { view: 'khao-sat', round: 2 };
+  }
+  return { view: 'picker' };
+}
+
+export function normalizePublicBaseUrl(rawUrl: string): string {
+  const trimmed = rawUrl.trim();
+  if (!trimmed) return '';
+  // Strip any existing hash fragment and trailing slashes
+  const withoutHash = trimmed.split('#')[0];
+  return withoutHash.replace(/\/+$/, '');
+}
+
+export function validatePublicUrl(rawUrl: string, isInIframe = false): PublicUrlValidation {
+  const normalizedUrl = normalizePublicBaseUrl(rawUrl);
+  if (!normalizedUrl) {
+    return {
+      isEmpty: true,
+      isValidHttps: false,
+      warnings: [],
+      normalizedUrl: ''
+    };
+  }
+
+  const warnings: string[] = [];
+  const isValidHttps = normalizedUrl.toLowerCase().startsWith('https://');
+
+  if (!isValidHttps) {
+    warnings.push('Địa chỉ công khai phải bắt đầu bằng https:// để điện thoại mở ổn định.');
+  }
+
+  const lower = normalizedUrl.toLowerCase();
+  const hasLocalHost = lower.includes('localhost') || lower.includes('127.0.0.1');
+  const hasRawIp = /^https?:\/\/(\d{1,3}\.){3}\d{1,3}(:\d+)?(\/|$)/i.test(normalizedUrl);
+  const hasAiStudioDevPreview = lower.includes('ais-dev-');
+
+  if (hasLocalHost || hasRawIp || hasAiStudioDevPreview || isInIframe) {
+    warnings.push(
+      'Link xem thử trong AI Studio có thể chỉ chủ tài khoản mở được. Hãy dùng link sau khi Deploy.'
+    );
+  }
+
+  return {
+    isEmpty: false,
+    isValidHttps,
+    warnings,
+    normalizedUrl
+  };
+}
+
+export function buildHashSurveyUrl(publicUrl: string, round: 1 | 2): string {
+  const normalized = normalizePublicBaseUrl(publicUrl);
+  if (!normalized) return '';
+  return `${normalized}/#/khao-sat/${round}`;
+}
+
+export function formatShortDisplayUrl(fullUrl: string): string {
+  return fullUrl.replace(/^https?:\/\//i, '');
+}

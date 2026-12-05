@@ -1,0 +1,8 @@
+{
+  "name": "Bệ phóng hay Lực cản — Trình chiếu & Khảo sát Ngữ văn 12",
+  "description": "Ứng dụng trình chiếu tương tác 11 slide kèm khảo sát QR thời gian thực cho tiết thảo luận Ngữ văn 12 về công nghệ số, mạng xã hội và bản sắc văn hóa dân tộc.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

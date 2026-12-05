@@ -1,0 +1,177 @@
+{
+  "entities": {
+    "LiveState": {
+      "title": "LiveState",
+      "description": "Synchronized live presentation state shared between Presenter Console and Projector Screen at live/state.",
+      "type": "object",
+      "properties": {
+        "slide": {
+          "type": "number",
+          "description": "Current active slide index (1 to 12)."
+        },
+        "step": {
+          "type": "number",
+          "description": "Progressive reveal step within the current slide."
+        },
+        "highlight": {
+          "type": "number",
+          "description": "Index of currently highlighted card (1..5) or 0 for none."
+        },
+        "blackout": {
+          "type": "boolean",
+          "description": "Whether the projector screen is currently blacked out."
+        },
+        "round1Open": {
+          "type": "boolean",
+          "description": "Whether Round 1 QR survey is accepting submissions."
+        },
+        "round2Open": {
+          "type": "boolean",
+          "description": "Whether Round 2 QR survey is accepting submissions."
+        },
+        "groupName": {
+          "type": "string",
+          "maxLength": 120,
+          "description": "Editable group and class label displayed on slide 1."
+        },
+        "classSize": {
+          "type": "number",
+          "description": "Target class size for survey participation display."
+        },
+        "publicUrl": {
+          "type": "string",
+          "maxLength": 500,
+          "description": "Deployed public HTTPS URL used to generate scannable QR codes."
+        },
+        "rehearsalMode": {
+          "type": "boolean",
+          "description": "Whether fake rehearsal responses are included in live charts."
+        },
+        "round1ClearedAt": {
+          "type": "number",
+          "description": "Epoch ms after which Round 1 responses are visible."
+        },
+        "round2ClearedAt": {
+          "type": "number",
+          "description": "Epoch ms after which Round 2 responses are visible."
+        },
+        "laserActive": {
+          "type": "boolean",
+          "description": "Whether presenter console virtual laser pointer is active."
+        },
+        "laserX": {
+          "type": "number",
+          "description": "Normalized horizontal laser coordinate (0..1)."
+        },
+        "laserY": {
+          "type": "number",
+          "description": "Normalized vertical laser coordinate (0..1)."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of the latest sync update."
+        }
+      },
+      "required": ["slide", "blackout", "round1Open", "round2Open", "groupName", "classSize", "publicUrl", "updatedAt"]
+    },
+    "LiveOverrides": {
+      "title": "LiveOverrides",
+      "description": "Serialized presenter slide overrides layered onto base slides.ts content, synced at live/overrides.",
+      "type": "object",
+      "properties": {
+        "slidesJson": {
+          "type": "string",
+          "maxLength": 300000,
+          "description": "Sanitized JSON string containing PresentationOverrides slides and metadata."
+        },
+        "groupName": {
+          "type": "string",
+          "maxLength": 80,
+          "description": "Optional overridden group and class label."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of the latest overrides save."
+        }
+      },
+      "required": ["slidesJson", "updatedAt"]
+    },
+    "SharedAsset": {
+      "title": "SharedAsset",
+      "description": "Compressed JPEG/WebP data URL, transform metadata, and source caption shared across projector and presenter screens.",
+      "type": "object",
+      "properties": {
+        "slotId": {
+          "type": "string",
+          "maxLength": 64,
+          "description": "Slot identifier matching slide image placement (slide{1..12}_hero|main|f2..f4)."
+        },
+        "dataUrl": {
+          "type": "string",
+          "maxLength": 950000,
+          "description": "Compressed JPEG/WebP data URL under 780KB."
+        },
+        "caption": {
+          "type": "string",
+          "maxLength": 300,
+          "description": "Photo credit / license caption."
+        },
+        "transform": {
+          "type": "object",
+          "description": "Crop/pan/zoom/fit/radius/rotation settings."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of upload/edit."
+        }
+      },
+      "required": ["slotId", "dataUrl", "caption", "updatedAt"]
+    },
+    "ConfigState": {
+      "title": "ConfigState",
+      "description": "Legacy survey config document (config/state).",
+      "type": "object",
+      "properties": {
+        "round1Open": { "type": "boolean" },
+        "round2Open": { "type": "boolean" },
+        "round1ClearedAt": { "type": "number" },
+        "round2ClearedAt": { "type": "number" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["round1Open", "round2Open"]
+    },
+    "SurveyResponse": {
+      "title": "SurveyResponse",
+      "description": "Anonymous student survey response or rehearsal mock entry.",
+      "type": "object",
+      "properties": {
+        "round": { "type": "number", "enum": [1, 2] },
+        "answers": { "type": "object" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "fake": { "type": "boolean" }
+      },
+      "required": ["round", "answers", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/live/{liveId}": {
+      "schema": { "$ref": "#/entities/LiveState" },
+      "description": "Realtime presentation control document (live/state) and slide overrides (live/overrides)."
+    },
+    "/assets/{slotId}": {
+      "schema": { "$ref": "#/entities/SharedAsset" },
+      "description": "Shared slide images, transforms, and captions synced across screens."
+    },
+    "/config/{configId}": {
+      "schema": { "$ref": "#/entities/ConfigState" },
+      "description": "Legacy round open/close flags (config/state)."
+    },
+    "/responses/{responseId}": {
+      "schema": { "$ref": "#/entities/SurveyResponse" },
+      "description": "Anonymous survey responses keyed by ${round}_${uid} or fake_${round}_${id}."
+    }
+  }
+}

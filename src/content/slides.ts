@@ -1,0 +1,690 @@
+import type {
+  ImageLayoutPresetConfig,
+  ImageLayoutPresetId,
+  SharedAssetSlotId,
+  SlideDefinition,
+  SlidePairTransitionConfig
+} from '../types/survey';
+
+/**
+ * Danh sách slot ảnh chính cho các slide có khung ảnh mặc định.
+ */
+export const CORE_ASSET_SLOTS: SharedAssetSlotId[] = [
+  'slide1_hero',
+  'slide2_main',
+  'slide3_main',
+  'slide6_main',
+  'slide7_main',
+  'slide8_main',
+  'slide10_main',
+  'slide11_main'
+];
+
+/**
+ * Toàn bộ slot ảnh hợp lệ cho các khung đơn và bố cục đa khung (tối đa 4 khung/slide, 11 slide).
+ */
+export const ALLOWED_ASSET_SLOTS: SharedAssetSlotId[] = [
+  'slide1_hero', 'slide1_f2', 'slide1_f3', 'slide1_f4',
+  'slide2_main', 'slide2_f2', 'slide2_f3', 'slide2_f4',
+  'slide3_main', 'slide3_f2', 'slide3_f3', 'slide3_f4',
+  'slide4_main',
+  'slide5_main', 'slide5_f2', 'slide5_f3', 'slide5_f4',
+  'slide6_main', 'slide6_f2', 'slide6_f3', 'slide6_f4',
+  'slide7_main', 'slide7_f2', 'slide7_f3', 'slide7_f4',
+  'slide8_main', 'slide8_f2', 'slide8_f3', 'slide8_f4',
+  'slide9_main',
+  'slide10_main', 'slide10_f2', 'slide10_f3', 'slide10_f4',
+  'slide11_main', 'slide11_f2', 'slide11_f3', 'slide11_f4'
+];
+
+export const EXTRA_SLIDE_SLOT_META: Record<
+  number,
+  { slotId: SharedAssetSlotId; hint: string }
+> = {
+  5: { slotId: 'slide5_main', hint: 'ảnh nền mờ nhẹ không che biểu đồ và QR' }
+};
+
+/**
+ * Bộ mẫu bố cục ảnh dùng chung (tọa độ % trên khung 16:9).
+ * Toàn bộ slide đọc cấu hình từ đây để đồng bộ giữa Trình sửa & Màn Chiếu.
+ */
+export const IMAGE_LAYOUT_PRESETS: Record<ImageLayoutPresetId, ImageLayoutPresetConfig> = {
+  none: {
+    id: 'none',
+    code: 0,
+    label: 'Không ảnh',
+    shortLabel: 'Không ảnh',
+    description: 'Giữ nguyên bố cục chữ & họa tiết gốc, không hiện khung ảnh.',
+    frameCount: 0,
+    frameBoxesPct: [],
+    defaultRevealEffect: 'float-in'
+  },
+  'bg-blur': {
+    id: 'bg-blur',
+    code: 1,
+    label: 'Ảnh nền mờ',
+    shortLabel: 'Nền mờ',
+    description: '1 ảnh tràn nền làm mờ dịu, chỉnh được độ mờ và độ sáng.',
+    frameCount: 1,
+    frameBoxesPct: [{ x: 0, y: 0, w: 100, h: 100 }],
+    defaultRevealEffect: 'float-in'
+  },
+  'side-large': {
+    id: 'side-large',
+    code: 2,
+    label: 'Ảnh lớn bên cạnh',
+    shortLabel: 'Ảnh cạnh',
+    description: '1 ảnh lớn bên trái hoặc phải nội dung.',
+    frameCount: 1,
+    frameBoxesPct: [{ x: 60, y: 14, w: 35, h: 72 }],
+    defaultRevealEffect: 'wipe'
+  },
+  'strip-3': {
+    id: 'strip-3',
+    code: 3,
+    label: 'Dải 3 ảnh',
+    shortLabel: 'Dải 3 ảnh',
+    description: '3 khung ảnh đặt ngang gọn dưới nội dung chính.',
+    frameCount: 3,
+    frameBoxesPct: [
+      { x: 5, y: 66, w: 28, h: 22 },
+      { x: 36, y: 66, w: 28, h: 22 },
+      { x: 67, y: 66, w: 28, h: 22 }
+    ],
+    defaultRevealEffect: 'float-in'
+  },
+  'grid-2x2': {
+    id: 'grid-2x2',
+    code: 4,
+    label: 'Lưới 2×2',
+    shortLabel: 'Lưới 2×2',
+    description: 'Tối đa 4 ảnh xếp lưới 2×2 kèm chú thích nguồn ảnh.',
+    frameCount: 4,
+    frameBoxesPct: [
+      { x: 58, y: 16, w: 18, h: 33 },
+      { x: 78, y: 16, w: 18, h: 33 },
+      { x: 58, y: 53, w: 18, h: 33 },
+      { x: 78, y: 53, w: 18, h: 33 }
+    ],
+    defaultRevealEffect: 'zoom-pop'
+  },
+  'photo-quote': {
+    id: 'photo-quote',
+    code: 5,
+    label: 'Ảnh + trích dẫn lớn',
+    shortLabel: 'Ảnh + Trích dẫn',
+    description: '1 ảnh nổi bật kèm khung chú thích / trích dẫn khổ lớn.',
+    frameCount: 1,
+    frameBoxesPct: [{ x: 58, y: 16, w: 37, h: 52 }],
+    defaultRevealEffect: 'float-in'
+  },
+  carousel: {
+    id: 'carousel',
+    code: 6,
+    label: 'Phim lật theo bước',
+    shortLabel: 'Phim lật',
+    description: 'Nhiều ảnh lần lượt lật theo bước hiệu ứng khi bấm Sau ▶.',
+    frameCount: 4,
+    frameBoxesPct: [
+      { x: 60, y: 16, w: 35, h: 68 },
+      { x: 60, y: 16, w: 35, h: 68 },
+      { x: 60, y: 16, w: 35, h: 68 },
+      { x: 60, y: 16, w: 35, h: 68 }
+    ],
+    defaultRevealEffect: 'zoom-pop'
+  }
+};
+
+export const IMAGE_LAYOUT_PRESET_LIST: ImageLayoutPresetConfig[] = [
+  IMAGE_LAYOUT_PRESETS.none,
+  IMAGE_LAYOUT_PRESETS['side-large'],
+  IMAGE_LAYOUT_PRESETS['strip-3'],
+  IMAGE_LAYOUT_PRESETS['grid-2x2']
+];
+
+const ALL_EDITABLE_PRESETS: ImageLayoutPresetId[] = [
+  'none',
+  'side-large',
+  'strip-3',
+  'grid-2x2'
+];
+
+/**
+ * CẤU TRÚC 11 SLIDE — NGỮ VĂN 12
+ */
+export const SLIDES: SlideDefinition[] = [
+  {
+    number: 1,
+    shortName: 'Bìa',
+    partIndex: 0,
+    partLabel: 'Mở đề',
+    sealLabel: 'MỞ ĐỀ',
+    title:
+      'Công nghệ số và mạng xã hội – "Bệ phóng" hay "Lực cản" đối với hành trình gìn giữ bản sắc văn hóa dân tộc của người trẻ?',
+    subtitle: 'Tiết Nói và Nghe – Ngữ văn 12 | Nhóm 12A2',
+    videoUrl: '',
+    stepsCount: 0,
+    stepPreviews: [],
+    transitionType: 'morph-cover',
+    transitionMode: 'fade-through',
+    effects: {
+      disabled: false,
+      titleWordReveal: true,
+      parallax: true,
+      speed: 'slow'
+    },
+    speakerNotes: '',
+    verificationNotes: '',
+    imageSlot: {
+      slotId: 'slide1_hero',
+      hint: 'họa tiết trống đồng / hoa văn Việt Nam'
+    },
+    defaultImageLayout: 'none',
+    allowedImageLayouts: ALL_EDITABLE_PRESETS,
+    imageFrameSlotIds: ['slide1_hero', 'slide1_f2', 'slide1_f3', 'slide1_f4']
+  },
+  {
+    number: 2,
+    shortName: 'Đời sống trẻ',
+    partIndex: 1,
+    partLabel: 'PHẦN 1',
+    sealLabel: 'PHẦN 1',
+    title: 'Liên hệ đời sống giới trẻ',
+    stepsCount: 4,
+    stepPreviews: [
+      'Hiện ô 1: Học tập',
+      'Hiện ô 2: Đời sống',
+      'Hiện ô 3: Thách thức',
+      'Hiện ô 4: Trách nhiệm'
+    ],
+    transitionType: 'morph-cover-to-p1',
+    transitionMode: 'morph',
+    effects: {
+      disabled: false,
+      revealEffect: 'zoom-pop',
+      staggerMs: 100,
+      parallax: true,
+      speed: 'medium'
+    },
+    cards: [
+      {
+        id: 's2-1',
+        layoutId: 'card-1',
+        title: 'Học tập',
+        description: 'Dễ dàng tìm hiểu lịch sử, phong tục, truyền thống dân tộc',
+        accent: 'jade'
+      },
+      {
+        id: 's2-2',
+        layoutId: 'card-2',
+        title: 'Đời sống',
+        description: 'Lan tỏa, hiểu hơn về áo dài, ẩm thực, lễ hội, tiếng Việt',
+        accent: 'gold'
+      },
+      {
+        id: 's2-3',
+        layoutId: 'card-3',
+        title: 'Thách thức',
+        description:
+          'Dùng thiếu chọn lọc dễ chạy theo xu hướng ngoại lai, thiếu kiểm soát, lãng quên giá trị truyền thống',
+        accent: 'crimson'
+      },
+      {
+        id: 's2-4',
+        layoutId: 'card-4',
+        title: 'Trách nhiệm',
+        description: 'Người trẻ quyết định tương lai văn hóa dân tộc',
+        accent: 'ink'
+      }
+    ],
+    speakerNotes: '',
+    verificationNotes: '',
+    imageSlot: {
+      slotId: 'slide2_main',
+      hint: 'người trẻ tìm hiểu văn hóa trên thiết bị số'
+    },
+    defaultImageLayout: 'grid-2x2',
+    allowedImageLayouts: ALL_EDITABLE_PRESETS,
+    imageFrameSlotIds: ['slide2_main', 'slide2_f2', 'slide2_f3', 'slide2_f4']
+  },
+  {
+    number: 3,
+    shortName: 'Không gian số',
+    partIndex: 1,
+    partLabel: 'PHẦN 1',
+    sealLabel: 'PHẦN 1',
+    title: 'Mức độ phổ biến của không gian số',
+    stepsCount: 3,
+    stepPreviews: [
+      'Đếm lên số liệu 1: Khoảng 78 triệu người dùng Internet (~80% dân số)',
+      'Đếm lên số liệu 2: ~70 triệu danh tính mạng xã hội',
+      'Đếm lên số liệu 3: Dùng mạng xã hội trung bình hơn 2 giờ/ngày'
+    ],
+    transitionType: 'push-horizontal',
+    transitionMode: 'slide-push',
+    effects: {
+      disabled: false,
+      revealEffect: 'count-up',
+      staggerMs: 110,
+      parallax: true,
+      speed: 'medium'
+    },
+    stats4: [
+      { valueText: 'Khoảng 78 triệu', label: 'người dùng Internet (~80% dân số)' },
+      { valueText: '~70 triệu', label: 'danh tính mạng xã hội' },
+      { valueText: 'hơn 2 giờ/ngày', label: 'Dùng mạng xã hội trung bình' }
+    ],
+    footnote: 'DataReportal – Digital 2024: Vietnam',
+    speakerNotes: '',
+    verificationNotes: '',
+    imageSlot: {
+      slotId: 'slide3_main',
+      hint: 'hình ảnh người trẻ sử dụng mạng xã hội'
+    },
+    defaultImageLayout: 'none',
+    allowedImageLayouts: ALL_EDITABLE_PRESETS,
+    imageFrameSlotIds: ['slide3_main', 'slide3_f2', 'slide3_f3', 'slide3_f4']
+  },
+  {
+    number: 4,
+    shortName: 'QR Vòng 1',
+    partIndex: 2,
+    partLabel: 'PHẦN 2',
+    sealLabel: 'PHẦN 2',
+    title: 'Khảo sát 1',
+    subtitle: 'Khảo sát nhanh · ẩn danh · 3 câu hỏi',
+    stepsCount: 0,
+    stepPreviews: [],
+    transitionType: 'zoom-qr',
+    transitionMode: 'fade-through',
+    effects: {
+      disabled: false,
+      revealEffect: 'zoom-pop',
+      speed: 'medium'
+    },
+    surveyQuestions: [
+      '① Bạn dùng mạng xã hội bao lâu mỗi ngày?',
+      '② Bạn có xem nội dung văn hóa Việt trên mạng xã hội không?',
+      '③ Mạng xã hội là bệ phóng hay lực cản?'
+    ],
+    speakerNotes: '',
+    verificationNotes: '',
+    defaultImageLayout: 'none',
+    allowedImageLayouts: ['none'],
+    imageFrameSlotIds: [],
+    imageLayoutLockedReason:
+      'Slide 4 chứa mã QR tĩnh kích thước lớn — không chèn ảnh để đảm bảo học sinh quét ổn định.'
+  },
+  {
+    number: 5,
+    shortName: 'KQ Vòng 1',
+    partIndex: 2,
+    partLabel: 'PHẦN 2',
+    sealLabel: 'PHẦN 2',
+    title: 'Kết quả Khảo sát 1',
+    stepsCount: 1,
+    stepPreviews: ['Hiện 3 biểu đồ kết quả khảo sát trực tiếp của lớp'],
+    transitionType: 'morph-survey-to-chart',
+    transitionMode: 'morph',
+    effects: {
+      disabled: false,
+      revealEffect: 'stagger',
+      staggerMs: 100,
+      chartGrow: true,
+      parallax: true,
+      speed: 'medium'
+    },
+    chartTitles4: [
+      'Giờ dùng mạng xã hội',
+      'Xem nội dung văn hóa Việt',
+      'Quan điểm của lớp'
+    ],
+    speakerNotes: '',
+    verificationNotes: '',
+    imageSlot: {
+      slotId: 'slide5_main',
+      hint: 'ảnh nền mờ nhẹ không che biểu đồ và QR'
+    },
+    defaultImageLayout: 'none',
+    allowedImageLayouts: ALL_EDITABLE_PRESETS,
+    imageFrameSlotIds: ['slide5_main', 'slide5_f2', 'slide5_f3', 'slide5_f4']
+  },
+  {
+    number: 6,
+    shortName: 'Bệ phóng',
+    partIndex: 3,
+    partLabel: 'PHẦN 3a',
+    sealLabel: 'PHẦN 3',
+    title: 'Mặt "Bệ phóng": Làm mới & lan tỏa bản sắc',
+    stepsCount: 3,
+    stepPreviews: [
+      'Hiện thẻ 1: Âm nhạc',
+      'Hiện thẻ 2: Trang phục & điện ảnh',
+      'Hiện thẻ 3: Giá trị'
+    ],
+    transitionType: 'morph-cards',
+    transitionMode: 'morph',
+    effects: {
+      disabled: false,
+      revealEffect: 'stagger',
+      staggerMs: 100,
+      parallax: true,
+      speed: 'slow'
+    },
+    cards: [
+      {
+        id: 's6-1',
+        layoutId: 'card-1',
+        title: 'Âm nhạc',
+        description:
+          'Để Mị nói cho mà nghe (2019), Bắc Bling (2024), Phù Đổng Thiên Vương (2025)',
+        accent: 'jade'
+      },
+      {
+        id: 's6-2',
+        layoutId: 'card-2',
+        title: 'Trang phục & điện ảnh',
+        description:
+          'Phong trào Việt phục, áo dài; phim lịch sử Đào, phở và piano (2024), Mưa đỏ (2025)',
+        accent: 'jade'
+      },
+      {
+        id: 's6-3',
+        layoutId: 'card-3',
+        title: 'Giá trị',
+        description: 'Gần gũi với người trẻ, mở rộng độ lan tỏa văn hóa dân tộc',
+        accent: 'jade'
+      }
+    ],
+    speakerNotes: '',
+    verificationNotes: '',
+    imageSlot: {
+      slotId: 'slide6_main',
+      hint: 'âm nhạc dân gian đương đại / Việt phục / điện ảnh lịch sử'
+    },
+    defaultImageLayout: 'strip-3',
+    allowedImageLayouts: ALL_EDITABLE_PRESETS,
+    imageFrameSlotIds: ['slide6_main', 'slide6_f2', 'slide6_f3', 'slide6_f4']
+  },
+  {
+    number: 7,
+    shortName: 'Lực cản',
+    partIndex: 3,
+    partLabel: 'PHẦN 3b',
+    sealLabel: 'PHẦN 3',
+    title: 'Mặt "Lực cản": Nguy cơ phai nhạt & lệch chuẩn',
+    stepsCount: 3,
+    stepPreviews: [
+      'Hiện thẻ 1: Ngôn ngữ',
+      'Hiện thẻ 2: Sáng tạo thiếu chuẩn',
+      'Hiện thẻ 3: Thông tin sai lệch'
+    ],
+    transitionType: 'morph-cards-dusk',
+    transitionMode: 'morph',
+    effects: {
+      disabled: false,
+      revealEffect: 'stagger',
+      staggerMs: 100,
+      parallax: true,
+      speed: 'slow'
+    },
+    cards: [
+      {
+        id: 's7-1',
+        layoutId: 'card-1',
+        title: 'Ngôn ngữ',
+        description:
+          'Tiếng lóng, viết tắt, ngôn ngữ mạng thiếu chuẩn mực ảnh hưởng sự trong sáng của tiếng Việt',
+        accent: 'crimson'
+      },
+      {
+        id: 's7-2',
+        layoutId: 'card-2',
+        title: 'Sáng tạo thiếu chuẩn',
+        description:
+          '"Câu view" bằng nội dung phản cảm, xuyên tạc hoặc thiếu tôn trọng di tích, lễ hội, trang phục truyền thống',
+        accent: 'crimson'
+      },
+      {
+        id: 's7-3',
+        layoutId: 'card-3',
+        title: 'Thông tin sai lệch',
+        description:
+          'Tin giả, thông tin sai lệch về lịch sử – văn hóa lan nhanh khi chưa kiểm chứng',
+        accent: 'crimson'
+      }
+    ],
+    speakerNotes: '',
+    verificationNotes: '',
+    imageSlot: {
+      slotId: 'slide7_main',
+      hint: 'người trẻ dùng mạng xã hội / cảnh báo thông tin sai lệch'
+    },
+    defaultImageLayout: 'side-large',
+    allowedImageLayouts: ALL_EDITABLE_PRESETS,
+    imageFrameSlotIds: ['slide7_main', 'slide7_f2', 'slide7_f3', 'slide7_f4']
+  },
+  {
+    number: 8,
+    shortName: 'Định hướng',
+    partIndex: 4,
+    partLabel: 'PHẦN 4a',
+    sealLabel: 'PHẦN 4',
+    title: 'Định hướng hành động cho người trẻ',
+    stepsCount: 2,
+    stepPreviews: [
+      'Hiện Cột A: Nâng cao "bộ lọc" văn hóa & tư duy phản biện',
+      'Hiện Cột B: Từ "tiêu thụ thụ động" sang "sáng tạo có trách nhiệm"'
+    ],
+    transitionType: 'morph-scale-to-cols',
+    transitionMode: 'morph',
+    effects: {
+      disabled: false,
+      revealEffect: 'stagger',
+      staggerMs: 110,
+      parallax: true,
+      speed: 'medium'
+    },
+    cards: [
+      {
+        id: 's8-a',
+        layoutId: 'scale-pan-left',
+        title: 'A. Nâng cao "bộ lọc" văn hóa & tư duy phản biện',
+        description:
+          'Tìm nguồn chính thống; tỉnh táo trước trào lưu lệch chuẩn, lai căng, thương mại hóa thiếu tôn trọng giá trị gốc',
+        accent: 'jade'
+      },
+      {
+        id: 's8-b',
+        layoutId: 'scale-pan-right',
+        title: 'B. Từ "tiêu thụ thụ động" sang "sáng tạo có trách nhiệm"',
+        description:
+          'Dùng video ngắn, podcast, đồ họa, AI, chuyển đổi số kể chuyện văn hóa nhưng giữ đúng tinh thần cốt lõi',
+        accent: 'crimson'
+      }
+    ],
+    speakerNotes: '',
+    verificationNotes: '',
+    imageSlot: {
+      slotId: 'slide8_main',
+      hint: 'lễ hội truyền thống / sáng tạo nội dung số văn hóa'
+    },
+    defaultImageLayout: 'strip-3',
+    allowedImageLayouts: ALL_EDITABLE_PRESETS,
+    imageFrameSlotIds: ['slide8_main', 'slide8_f2', 'slide8_f3', 'slide8_f4']
+  },
+  {
+    number: 9,
+    shortName: 'QR Vòng 2',
+    partIndex: 4,
+    partLabel: 'PHẦN 4b',
+    sealLabel: 'PHẦN 4',
+    title: 'Tuần này tôi sẽ…',
+    subtitle: 'Chọn 1 hoặc nhiều',
+    stepsCount: 0,
+    stepPreviews: [],
+    transitionType: 'zoom-qr',
+    transitionMode: 'fade-through',
+    effects: {
+      disabled: false,
+      revealEffect: 'zoom-pop',
+      speed: 'medium'
+    },
+    surveyQuestions: [
+      'Theo dõi 1 kênh văn hóa Việt',
+      'Chia sẻ hoặc tạo 1 nội dung về văn hóa',
+      'Dùng tiếng Việt chuẩn trên mạng xã hội',
+      'Giảm 30 phút lướt mạng vô thức'
+    ],
+    speakerNotes: '',
+    verificationNotes: '',
+    defaultImageLayout: 'none',
+    allowedImageLayouts: ['none'],
+    imageFrameSlotIds: [],
+    imageLayoutLockedReason:
+      'Slide 9 chứa mã QR tĩnh Vòng 2 — giữ nguyên vùng quét không chèn ảnh.'
+  },
+  {
+    number: 10,
+    shortName: 'KQ Vòng 2',
+    partIndex: 4,
+    partLabel: 'PHẦN 4c',
+    sealLabel: 'PHẦN 4',
+    title: 'Kết quả Khảo sát 2',
+    stepsCount: 1,
+    stepPreviews: ['Hiện biểu đồ cam kết hành động của cả lớp'],
+    transitionType: 'morph-survey-to-chart',
+    transitionMode: 'morph',
+    effects: {
+      disabled: false,
+      revealEffect: 'stagger',
+      staggerMs: 100,
+      chartGrow: true,
+      parallax: true,
+      speed: 'medium'
+    },
+    chartTitle11: 'Cam kết hành động tuần này',
+    commitSummaryPrefix11: 'Cả lớp cùng cam kết',
+    speakerNotes: '',
+    verificationNotes: '',
+    imageSlot: {
+      slotId: 'slide10_main',
+      hint: 'hoạt động thanh niên và di sản văn hóa'
+    },
+    defaultImageLayout: 'side-large',
+    allowedImageLayouts: ALL_EDITABLE_PRESETS,
+    imageFrameSlotIds: ['slide10_main', 'slide10_f2', 'slide10_f3', 'slide10_f4']
+  },
+  {
+    number: 11,
+    shortName: 'Ý nghĩa & Kết',
+    partIndex: 5,
+    partLabel: 'PHẦN 5',
+    sealLabel: 'PHẦN 5',
+    title: 'Ý nghĩa thuyết trình & Kết thúc',
+    stepsCount: 2,
+    stepPreviews: [
+      'Hiện thẻ: Ý nghĩa với tuổi trẻ',
+      'Hiện Thông điệp & danh sách Nguồn ảnh'
+    ],
+    transitionType: 'morph-meanings-to-close',
+    transitionMode: 'morph',
+    effects: {
+      disabled: false,
+      revealEffect: 'stagger',
+      staggerMs: 110,
+      keywordGlow: true,
+      parallax: true,
+      speed: 'medium'
+    },
+    cards: [
+      {
+        id: 's11-1',
+        title: 'Ý nghĩa với tuổi trẻ',
+        description:
+          'Rèn bản lĩnh diễn đạt, tư duy lập luận đa chiều; tạo không gian đối thoại, lan tỏa giá trị thành hành động chung',
+        accent: 'jade'
+      }
+    ],
+    bottomStripLabel: 'Thông điệp',
+    bottomLine:
+      'Công nghệ là cơ hội lẫn thách thức — tận dụng thông minh để giữ gìn và quảng bá bản sắc Việt',
+    speakerNotes: '',
+    verificationNotes: '',
+    imageSlot: {
+      slotId: 'slide11_main',
+      hint: 'Hoàng thành Thăng Long hoặc Văn Miếu'
+    },
+    defaultImageLayout: 'none',
+    allowedImageLayouts: ALL_EDITABLE_PRESETS,
+    imageFrameSlotIds: ['slide11_main', 'slide11_f2', 'slide11_f3', 'slide11_f4']
+  }
+];
+
+export const SLIDES_METADATA = SLIDES;
+
+/**
+ * CẤU HÌNH CHUYỂN CẢNH THEO TỪNG CẶP SLIDE (MỘT CHỖ DUY NHẤT, ≤ 700ms).
+ * - Khi đi lùi (◀ Lùi), hệ thống tự phát ngược đúng hiệu ứng của cặp tương ứng.
+ * - Các slide QR (S4, S9) và các cặp còn lại mặc định dùng 'fade-through' (300ms, chỉ mờ qua, không scale/rung).
+ */
+export const SLIDE_PAIR_TRANSITIONS: Record<string, SlidePairTransitionConfig> = {
+  '1->2': {
+    effect: 'drum-ripple',
+    durationMs: 700,
+    label: 'Vòng trống đồng lan tỏa'
+  },
+  '2->3': {
+    effect: 'push-horizontal',
+    durationMs: 550,
+    label: 'Đẩy ngang'
+  },
+  '3->4': {
+    effect: 'fade-through',
+    durationMs: 300,
+    label: 'Mờ qua (QR tĩnh)'
+  },
+  '5->6': {
+    effect: 'open-light',
+    durationMs: 650,
+    label: 'Mở sáng'
+  },
+  '6->7': {
+    effect: 'tone-morph',
+    durationMs: 700,
+    label: 'Morph chuyển tông xanh ngọc → chiều tà'
+  },
+  '7->8': {
+    effect: 'merge-columns',
+    durationMs: 700,
+    label: 'Gộp cột'
+  },
+  '10->11': {
+    effect: 'return-drum',
+    durationMs: 700,
+    label: 'Trở về trống đồng'
+  }
+};
+
+export const DEFAULT_PAIR_TRANSITION: SlidePairTransitionConfig = {
+  effect: 'fade-through',
+  durationMs: 300,
+  label: 'Mờ qua'
+};
+
+export function getSlidePairTransition(
+  fromSlide: number,
+  toSlide: number
+): SlidePairTransitionConfig {
+  if (fromSlide === toSlide) return DEFAULT_PAIR_TRANSITION;
+  if (fromSlide === 4 || toSlide === 4 || fromSlide === 9 || toSlide === 9) {
+    return DEFAULT_PAIR_TRANSITION;
+  }
+  const minS = Math.min(fromSlide, toSlide);
+  const maxS = Math.max(fromSlide, toSlide);
+  if (maxS - minS === 1) {
+    return SLIDE_PAIR_TRANSITIONS[`${minS}->${maxS}`] ?? DEFAULT_PAIR_TRANSITION;
+  }
+  return DEFAULT_PAIR_TRANSITION;
+}
+

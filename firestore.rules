@@ -1,0 +1,230 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global Safety Net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Reusable Hardened Helpers
+    function isValidId(id) {
+      return id is string && id.size() > 0 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isValidLiveState(data) {
+      return data.keys().hasAll(['slide', 'blackout', 'round1Open', 'round2Open', 'groupName', 'classSize', 'publicUrl', 'updatedAt'])
+        && data.keys().hasOnly([
+          'slide', 'step', 'highlight', 'blackout', 'round1Open', 'round2Open',
+          'groupName', 'classSize', 'publicUrl', 'rehearsalMode',
+          'round1ClearedAt', 'round2ClearedAt',
+          'laserActive', 'laserX', 'laserY', 'updatedAt'
+        ])
+        && data.slide is int && data.slide >= 1 && data.slide <= 12
+        && (!('step' in data) || (data.step is int && data.step >= 0 && data.step <= 10))
+        && (!('highlight' in data) || (data.highlight is int && data.highlight >= 0 && data.highlight <= 5))
+        && data.blackout is bool
+        && data.round1Open is bool
+        && data.round2Open is bool
+        && data.groupName is string && data.groupName.size() <= 120
+        && data.classSize is number && data.classSize >= 1 && data.classSize <= 500
+        && data.publicUrl is string && data.publicUrl.size() <= 500
+        && (!('rehearsalMode' in data) || data.rehearsalMode is bool)
+        && (!('round1ClearedAt' in data) || (data.round1ClearedAt is number && data.round1ClearedAt >= 0))
+        && (!('round2ClearedAt' in data) || (data.round2ClearedAt is number && data.round2ClearedAt >= 0))
+        && (!('laserActive' in data) || data.laserActive is bool)
+        && (!('laserX' in data) || (data.laserX is number && data.laserX >= 0 && data.laserX <= 1))
+        && (!('laserY' in data) || (data.laserY is number && data.laserY >= 0 && data.laserY <= 1))
+        && data.updatedAt == request.time;
+    }
+
+    function isValidLiveOverrides(data) {
+      return data.keys().hasAll(['slidesJson', 'updatedAt'])
+        && data.keys().hasOnly(['slidesJson', 'groupName', 'updatedAt'])
+        && data.slidesJson is string && data.slidesJson.size() <= 300000
+        && (!('groupName' in data) || (data.groupName is string && data.groupName.size() <= 80))
+        && data.updatedAt == request.time;
+    }
+
+    function isAllowedAssetSlot(slotId) {
+      return slotId is string && slotId.matches('^slide(1[0-2]|[1-9])_(hero|main|f[2-4])$');
+    }
+
+    function isValidImageTransform(t) {
+      return t is map
+        && t.keys().hasOnly(['offsetX', 'offsetY', 'zoom', 'fit', 'radius', 'rotateDeg'])
+        && (!('offsetX' in t) || (t.offsetX is number && t.offsetX >= -50 && t.offsetX <= 50))
+        && (!('offsetY' in t) || (t.offsetY is number && t.offsetY >= -50 && t.offsetY <= 50))
+        && (!('zoom' in t) || (t.zoom is number && t.zoom >= 1 && t.zoom <= 2.5))
+        && (!('fit' in t) || t.fit in ['cover', 'contain'])
+        && (!('radius' in t) || t.radius in ['none', 'md', 'full'])
+        && (!('rotateDeg' in t) || t.rotateDeg in [0, 90, 180, 270]);
+    }
+
+    function isValidAsset(data, slotId) {
+      return data.keys().hasAll(['slotId', 'dataUrl', 'caption', 'updatedAt'])
+        && data.keys().hasOnly(['slotId', 'dataUrl', 'caption', 'transform', 'updatedAt'])
+        && data.slotId is string && data.slotId == slotId
+        && data.dataUrl is string && data.dataUrl.size() <= 950000
+        && data.caption is string && data.caption.size() <= 300
+        && (!('transform' in data) || isValidImageTransform(data.transform))
+        && data.updatedAt == request.time;
+    }
+
+    function isValidConfigState(data) {
+      return data.keys().hasAll(['round1Open', 'round2Open'])
+        && data.keys().hasOnly(['round1Open', 'round2Open', 'round1ClearedAt', 'round2ClearedAt', 'updatedAt'])
+        && data.round1Open is bool
+        && data.round2Open is bool
+        && (!('round1ClearedAt' in data) || (data.round1ClearedAt is number && data.round1ClearedAt >= 0))
+        && (!('round2ClearedAt' in data) || (data.round2ClearedAt is number && data.round2ClearedAt >= 0))
+        && (!('updatedAt' in data) || data.updatedAt == request.time);
+    }
+
+    function isValidRound1Answers(answers) {
+      return answers is map
+        && answers.keys().hasAll(['hours', 'culture', 'view'])
+        && answers.keys().hasOnly(['hours', 'culture', 'view'])
+        && answers.hours in ['lt1', '1to3', '3to5', 'gt5']
+        && answers.culture in ['often', 'sometimes', 'rarely', 'never']
+        && answers.view in ['booster', 'barrier', 'depends'];
+    }
+
+    function isValidRound2Answers(answers) {
+      return answers is map
+        && answers.keys().hasAll(['actions'])
+        && answers.keys().hasOnly(['actions'])
+        && answers.actions is list
+        && answers.actions.size() >= 1
+        && answers.actions.size() <= 4
+        && answers.actions[0] is string
+        && answers.actions.hasOnly(['follow', 'share', 'vietnamese', 'reduce']);
+    }
+
+    function isValidAnswers(round, answers) {
+      return (round == 1 && isValidRound1Answers(answers))
+        || (round == 2 && isValidRound2Answers(answers));
+    }
+
+    function isValidRealResponse(data) {
+      return data.keys().hasAll(['round', 'answers', 'createdAt'])
+        && data.keys().hasOnly(['round', 'answers', 'createdAt', 'fake'])
+        && (data.round == 1 || data.round == 2)
+        && (!('fake' in data) || data.fake == false)
+        && data.createdAt == request.time
+        && isValidAnswers(data.round, data.answers);
+    }
+
+    function isValidFakeResponse(data) {
+      return data.keys().hasAll(['round', 'answers', 'createdAt', 'fake'])
+        && data.keys().hasOnly(['round', 'answers', 'createdAt', 'fake'])
+        && (data.round == 1 || data.round == 2)
+        && data.fake == true
+        && data.createdAt == request.time
+        && isValidAnswers(data.round, data.answers);
+    }
+
+    // Live presentation state (live/state) & slide overrides (live/overrides)
+    match /live/{liveId} {
+      allow get: if isValidId(liveId) && (liveId == 'state' || liveId == 'overrides');
+      allow list: if false;
+      allow create: if isSignedIn()
+        && isValidId(liveId)
+        && (
+          (liveId == 'state' && isValidLiveState(incoming()))
+          || (liveId == 'overrides' && isValidLiveOverrides(incoming()))
+        );
+      allow update: if isSignedIn()
+        && isValidId(liveId)
+        && (
+          (
+            liveId == 'state'
+            && isValidLiveState(incoming())
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'slide', 'step', 'highlight', 'blackout', 'round1Open', 'round2Open',
+              'groupName', 'classSize', 'publicUrl', 'rehearsalMode',
+              'round1ClearedAt', 'round2ClearedAt',
+              'laserActive', 'laserX', 'laserY', 'updatedAt'
+            ])
+          )
+          || (
+            liveId == 'overrides'
+            && isValidLiveOverrides(incoming())
+            && incoming().diff(existing()).affectedKeys().hasOnly(['slidesJson', 'groupName', 'updatedAt'])
+          )
+        );
+      allow delete: if false;
+    }
+
+    // Shared compressed slide assets (assets/{slotId})
+    match /assets/{slotId} {
+      allow get: if isValidId(slotId) && isAllowedAssetSlot(slotId);
+      allow list: if true;
+      allow create: if isSignedIn()
+        && isValidId(slotId)
+        && isAllowedAssetSlot(slotId)
+        && isValidAsset(incoming(), slotId);
+      allow update: if isSignedIn()
+        && isValidId(slotId)
+        && isAllowedAssetSlot(slotId)
+        && isValidAsset(incoming(), slotId)
+        && incoming().diff(existing()).affectedKeys().hasOnly(['slotId', 'dataUrl', 'caption', 'transform', 'updatedAt']);
+      allow delete: if isSignedIn() && isValidId(slotId) && isAllowedAssetSlot(slotId);
+    }
+
+    // Config collection (config/state)
+    match /config/{configId} {
+      allow get: if isValidId(configId) && configId == 'state';
+      allow list: if false;
+      allow create: if isSignedIn()
+        && isValidId(configId)
+        && configId == 'state'
+        && isValidConfigState(incoming());
+      allow update: if isSignedIn()
+        && isValidId(configId)
+        && configId == 'state'
+        && isValidConfigState(incoming())
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'round1Open',
+          'round2Open',
+          'round1ClearedAt',
+          'round2ClearedAt',
+          'updatedAt'
+        ]);
+      allow delete: if false;
+    }
+
+    // Anonymous classroom responses
+    match /responses/{responseId} {
+      allow get: if isValidId(responseId);
+      allow list: if resource.data.round in [1, 2];
+      allow create: if isSignedIn()
+        && isValidId(responseId)
+        && (
+          (
+            responseId == (string(incoming().round) + '_' + request.auth.uid)
+            && isValidRealResponse(incoming())
+          )
+          || (
+            responseId.matches('^fake_[12]_[a-zA-Z0-9_\\-]+$')
+            && isValidFakeResponse(incoming())
+          )
+        );
+      allow update: if false;
+      allow delete: if isSignedIn()
+        && isValidId(responseId)
+        && existing().fake == true;
+    }
+  }
+}
