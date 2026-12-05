@@ -69,6 +69,19 @@ export const SurveyView: React.FC<SurveyViewProps> = ({ round }) => {
     };
   }, [round, backendMode]);
 
+  if (Number(round) === 2) {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-[#F6EEDC] p-6 text-[#1F1A17]">
+        <div className="w-full max-w-md rounded-2xl border border-[#C8963E]/45 bg-[#FBF8F1] p-6 text-center shadow-sm">
+          <h1 className="font-display text-xl font-bold text-[#B3261E]">Khảo sát chỉ mở 1 vòng</h1>
+          <p className="mt-2 text-sm text-[#1F1A17]/80">
+            Buổi trình bày hiện sử dụng một vòng khảo sát duy nhất.
+          </p>
+        </div>
+      </div>
+    );
+  }
+
   const isRoundOpen = round === 1 ? live.round1Open : live.round2Open;
   const totalSteps = round === 1 ? 3 : 1;
   const progressPercent = Math.round((step / totalSteps) * 100);

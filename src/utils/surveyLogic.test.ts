@@ -60,7 +60,7 @@ test('parseHashRoute handles all 4 app views and legacy query fallback', () => {
   assert.deepEqual(parseHashRoute('#/dieu-hanh'), { view: 'dieu-hanh', autoRehearsal: false });
   assert.deepEqual(parseHashRoute('#/dieu-hanh?rehearsal=1'), { view: 'dieu-hanh', autoRehearsal: true });
   assert.deepEqual(parseHashRoute('#/khao-sat/1'), { view: 'khao-sat', round: 1 });
-  assert.deepEqual(parseHashRoute('#/khao-sat/2'), { view: 'khao-sat', round: 2 });
+  assert.deepEqual(parseHashRoute('#/khao-sat/2'), { view: 'picker' });
   assert.deepEqual(parseHashRoute('#/xem'), { view: 'xem' });
   assert.deepEqual(parseHashRoute('#/xem/5'), { view: 'xem', initialSlide: 5 });
   assert.deepEqual(parseHashRoute('#/xem/99'), { view: 'xem', initialSlide: 11 });
@@ -69,7 +69,7 @@ test('parseHashRoute handles all 4 app views and legacy query fallback', () => {
   assert.equal(isViewerSessionLocked(), false);
   lockViewerSession();
   assert.equal(buildHashShareViewUrl('https://lop12a.run.app/#/'), 'https://lop12a.run.app/#/xem');
-  assert.deepEqual(parseHashRoute('', '?view=survey&round=2'), { view: 'khao-sat', round: 2 });
+  assert.deepEqual(parseHashRoute('', '?view=survey&round=2'), { view: 'khao-sat', round: 1 });
 });
 
 test('validatePublicUrl and buildHashSurveyUrl enforce https and warn on localhost/IP/iframe', () => {
@@ -148,15 +148,13 @@ test('validation, rehearsal generator, auto-survey transitions for 11 slides, an
   assert.equal(fake1.length, 20);
   assert.ok(fake1.every((i) => i.fake === true));
 
-  // Round 1 opens on slide 4, stays open on slide 5, closes when leaving {4, 5}
+  // Single-round survey: opens on slide 4, stays open on slide 5, closes when leaving {4, 5}; S9/S10 do not trigger survey transitions
   assert.deepEqual(getAutoSurveyTransition(3, 4, { round1Open: false, round2Open: false }), { round1Open: true });
   assert.deepEqual(getAutoSurveyTransition(4, 5, { round1Open: true, round2Open: false }), null);
   assert.deepEqual(getAutoSurveyTransition(5, 6, { round1Open: true, round2Open: false }), { round1Open: false });
-
-  // Round 2 opens on slide 9, stays open on slide 10, closes when leaving {9, 10}
-  assert.deepEqual(getAutoSurveyTransition(8, 9, { round1Open: false, round2Open: false }), { round2Open: true });
-  assert.deepEqual(getAutoSurveyTransition(9, 10, { round1Open: false, round2Open: true }), null);
-  assert.deepEqual(getAutoSurveyTransition(10, 11, { round1Open: false, round2Open: true }), { round2Open: false });
+  assert.deepEqual(getAutoSurveyTransition(8, 9, { round1Open: false, round2Open: false }), null);
+  assert.deepEqual(getAutoSurveyTransition(9, 10, { round1Open: false, round2Open: false }), null);
+  assert.deepEqual(getAutoSurveyTransition(10, 11, { round1Open: false, round2Open: false }), null);
 
   assert.equal(formatSecondsClock(75), '01:15');
   assert.ok(Math.abs(calculateStageScale(1920, 1080, 0) - 1) < 0.001);
@@ -342,10 +340,14 @@ test('full-screen editor routing, QR preset restrictions, and multi-frame credit
   assert.deepEqual(parseHashRoute('#/dieu-hanh/sua'), { view: 'dieu-hanh-sua' });
   assert.deepEqual(parseHashRoute('#/dieu-hanh/sua?foo=bar'), { view: 'dieu-hanh-sua' });
 
-  // S4 & S9 lock QR slides to 'none', S5 allows all 3 presets + 'none'
+  // S4 locks QR slide to 'none'; S5, S9, S10, S11 allow all 3 presets + 'none'
+  assert.equal(SLIDES[7].stepsCount, 2);
+  assert.equal(SLIDES[8].stepsCount, 4);
+  assert.equal(SLIDES[9].stepsCount, 3);
   assert.deepEqual(SLIDES[3].allowedImageLayouts, ['none']);
   assert.deepEqual(SLIDES[4].allowedImageLayouts, ['none', 'side-large', 'strip-3', 'grid-2x2']);
-  assert.deepEqual(SLIDES[8].allowedImageLayouts, ['none']);
+  assert.deepEqual(SLIDES[8].allowedImageLayouts, ['none', 'side-large', 'strip-3', 'grid-2x2']);
+  assert.deepEqual(SLIDES[9].allowedImageLayouts, ['none', 'side-large', 'strip-3', 'grid-2x2']);
   assert.deepEqual(SLIDES[10].allowedImageLayouts, ['none', 'side-large', 'strip-3', 'grid-2x2']);
 
   const credits = collectImageCredits(

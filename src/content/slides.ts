@@ -16,6 +16,7 @@ export const CORE_ASSET_SLOTS: SharedAssetSlotId[] = [
   'slide6_main',
   'slide7_main',
   'slide8_main',
+  'slide9_main',
   'slide10_main',
   'slide11_main'
 ];
@@ -32,7 +33,7 @@ export const ALLOWED_ASSET_SLOTS: SharedAssetSlotId[] = [
   'slide6_main', 'slide6_f2', 'slide6_f3', 'slide6_f4',
   'slide7_main', 'slide7_f2', 'slide7_f3', 'slide7_f4',
   'slide8_main', 'slide8_f2', 'slide8_f3', 'slide8_f4',
-  'slide9_main',
+  'slide9_main', 'slide9_f2', 'slide9_f3', 'slide9_f4',
   'slide10_main', 'slide10_f2', 'slide10_f3', 'slide10_f4',
   'slide11_main', 'slide11_f2', 'slide11_f3', 'slide11_f4'
 ];
@@ -287,11 +288,11 @@ export const SLIDES: SlideDefinition[] = [
   },
   {
     number: 4,
-    shortName: 'QR Vòng 1',
+    shortName: 'QR khảo sát',
     partIndex: 2,
     partLabel: 'PHẦN 2',
     sealLabel: 'PHẦN 2',
-    title: 'Khảo sát 1',
+    title: 'Khảo sát nhanh',
     subtitle: 'Khảo sát nhanh · ẩn danh · 3 câu hỏi',
     stepsCount: 0,
     stepPreviews: [],
@@ -317,17 +318,17 @@ export const SLIDES: SlideDefinition[] = [
   },
   {
     number: 5,
-    shortName: 'KQ Vòng 1',
+    shortName: 'KQ khảo sát',
     partIndex: 2,
     partLabel: 'PHẦN 2',
     sealLabel: 'PHẦN 2',
-    title: 'Kết quả Khảo sát 1',
+    title: 'Kết quả Khảo sát',
     stepsCount: 4,
     stepPreviews: [
       'Biểu đồ 1: Giờ dùng mạng xã hội',
       'Biểu đồ 2: Xem nội dung văn hóa Việt',
       'Biểu đồ 3: Quan điểm của lớp',
-      'Câu kết khảo sát 1'
+      'Câu kết khảo sát'
     ],
     transitionType: 'morph-survey-to-chart',
     transitionMode: 'morph',
@@ -476,11 +477,10 @@ export const SLIDES: SlideDefinition[] = [
     partLabel: 'PHẦN 4a',
     sealLabel: 'PHẦN 4',
     title: 'Định hướng hành động cho người trẻ',
-    stepsCount: 3,
+    stepsCount: 2,
     stepPreviews: [
       'Cột A: Nâng cao "bộ lọc" văn hóa & tư duy phản biện',
-      'Cột B: Từ "tiêu thụ thụ động" sang "sáng tạo có trách nhiệm"',
-      'Gia đình và nhà trường đồng hành'
+      'Cột B: Từ "tiêu thụ thụ động" sang "sáng tạo có trách nhiệm"'
     ],
     transitionType: 'morph-scale-to-cols',
     transitionMode: 'morph',
@@ -521,63 +521,112 @@ export const SLIDES: SlideDefinition[] = [
   },
   {
     number: 9,
-    shortName: 'QR Vòng 2',
+    shortName: '4 việc làm ngay',
     partIndex: 4,
     partLabel: 'PHẦN 4b',
     sealLabel: 'PHẦN 4',
-    title: 'Tuần này tôi sẽ…',
-    subtitle: 'Chọn 1 hoặc nhiều',
-    stepsCount: 0,
-    stepPreviews: [],
-    transitionType: 'zoom-qr',
+    title: 'Từ nhận thức đến hành động: 4 việc làm ngay',
+    stepsCount: 4,
+    stepPreviews: [
+      'Theo dõi ít nhất 1 kênh chính thống về văn hóa, lịch sử Việt Nam',
+      'Chia sẻ hoặc tạo 1 nội dung văn hóa đúng nguồn, có trách nhiệm',
+      'Dùng tiếng Việt chuẩn mực khi đăng bài, bình luận',
+      'Giảm 30 phút lướt mạng vô thức mỗi ngày'
+    ],
+    transitionType: 'morph-cards',
     transitionMode: 'fade-through',
     effects: {
       disabled: false,
       revealEffect: 'zoom-pop',
+      staggerMs: 100,
+      parallax: true,
       speed: 'medium'
     },
-    surveyQuestions: [
-      'Theo dõi 1 kênh văn hóa Việt',
-      'Chia sẻ hoặc tạo 1 nội dung về văn hóa',
-      'Dùng tiếng Việt chuẩn trên mạng xã hội',
-      'Giảm 30 phút lướt mạng vô thức'
+    cards: [
+      {
+        id: 's9-1',
+        title: 'Việc 1',
+        description: 'Theo dõi ít nhất 1 kênh chính thống về văn hóa, lịch sử Việt Nam',
+        accent: 'jade'
+      },
+      {
+        id: 's9-2',
+        title: 'Việc 2',
+        description: 'Chia sẻ hoặc tạo 1 nội dung văn hóa đúng nguồn, có trách nhiệm',
+        accent: 'gold'
+      },
+      {
+        id: 's9-3',
+        title: 'Việc 3',
+        description: 'Dùng tiếng Việt chuẩn mực khi đăng bài, bình luận',
+        accent: 'crimson'
+      },
+      {
+        id: 's9-4',
+        title: 'Việc 4',
+        description: 'Giảm 30 phút lướt mạng vô thức mỗi ngày',
+        accent: 'ink'
+      }
     ],
     speakerNotes: '',
     verificationNotes: '',
+    imageSlot: {
+      slotId: 'slide9_main',
+      hint: 'người trẻ theo dõi, sáng tạo nội dung văn hóa chuẩn mực'
+    },
     defaultImageLayout: 'none',
-    allowedImageLayouts: ['none'],
-    imageFrameSlotIds: [],
-    imageLayoutLockedReason:
-      'Slide 9 chứa mã QR tĩnh Vòng 2 — giữ nguyên vùng quét không chèn ảnh.'
+    allowedImageLayouts: ALL_EDITABLE_PRESETS,
+    imageFrameSlotIds: ['slide9_main', 'slide9_f2', 'slide9_f3', 'slide9_f4']
   },
   {
     number: 10,
-    shortName: 'KQ Vòng 2',
+    shortName: 'Cùng đồng hành',
     partIndex: 4,
     partLabel: 'PHẦN 4c',
     sealLabel: 'PHẦN 4',
-    title: 'Kết quả Khảo sát 2',
-    stepsCount: 1,
-    stepPreviews: ['Hiện biểu đồ cam kết hành động của cả lớp'],
-    transitionType: 'morph-survey-to-chart',
-    transitionMode: 'morph',
+    title: 'Cùng đồng hành',
+    stepsCount: 3,
+    stepPreviews: [
+      'Gia đình',
+      'Nhà trường',
+      'Bản thân người trẻ'
+    ],
+    transitionType: 'morph-cards',
+    transitionMode: 'fade-through',
     effects: {
       disabled: false,
       revealEffect: 'stagger',
       staggerMs: 100,
-      chartGrow: true,
       parallax: true,
       speed: 'medium'
     },
-    chartTitle11: 'Cam kết hành động tuần này',
-    commitSummaryPrefix11: 'Cả lớp cùng cam kết',
+    cards: [
+      {
+        id: 's10-1',
+        title: 'Gia đình',
+        description: 'kể chuyện, giữ nếp sống và phong tục',
+        accent: 'gold'
+      },
+      {
+        id: 's10-2',
+        title: 'Nhà trường',
+        description: 'tổ chức hoạt động trải nghiệm, hướng dẫn tìm nguồn tin đáng tin cậy',
+        accent: 'jade'
+      },
+      {
+        id: 's10-3',
+        title: 'Bản thân người trẻ',
+        description: 'chủ động chọn lọc, sáng tạo và lan tỏa',
+        accent: 'crimson'
+      }
+    ],
     speakerNotes: '',
     verificationNotes: '',
     imageSlot: {
       slotId: 'slide10_main',
-      hint: 'hoạt động thanh niên và di sản văn hóa'
+      hint: 'gia đình, nhà trường và người trẻ cùng gìn giữ văn hóa'
     },
-    defaultImageLayout: 'side-large',
+    defaultImageLayout: 'none',
     allowedImageLayouts: ALL_EDITABLE_PRESETS,
     imageFrameSlotIds: ['slide10_main', 'slide10_f2', 'slide10_f3', 'slide10_f4']
   },
@@ -668,10 +717,20 @@ export const SLIDE_PAIR_TRANSITIONS: Record<string, SlidePairTransitionConfig> =
     durationMs: 700,
     label: 'Gộp cột'
   },
+  '8->9': {
+    effect: 'fade-through',
+    durationMs: 300,
+    label: 'Mờ qua'
+  },
+  '9->10': {
+    effect: 'fade-through',
+    durationMs: 300,
+    label: 'Mờ qua'
+  },
   '10->11': {
-    effect: 'return-drum',
-    durationMs: 700,
-    label: 'Trở về trống đồng'
+    effect: 'fade-through',
+    durationMs: 300,
+    label: 'Mờ qua'
   }
 };
 
@@ -686,7 +745,7 @@ export function getSlidePairTransition(
   toSlide: number
 ): SlidePairTransitionConfig {
   if (fromSlide === toSlide) return DEFAULT_PAIR_TRANSITION;
-  if (fromSlide === 4 || toSlide === 4 || fromSlide === 9 || toSlide === 9) {
+  if (fromSlide === 4 || toSlide === 4) {
     return DEFAULT_PAIR_TRANSITION;
   }
   const minS = Math.min(fromSlide, toSlide);

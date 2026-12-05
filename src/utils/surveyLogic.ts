@@ -247,15 +247,6 @@ export function getAutoSurveyTransition(
     changed = true;
   }
 
-  if (nextSlideNumber === 9 && !current.round2Open) {
-    patch.round2Open = true;
-    changed = true;
-  }
-  if ((prevSlideNumber === 10 || prevSlideNumber === 9) && nextSlideNumber !== 9 && nextSlideNumber !== 10 && current.round2Open) {
-    patch.round2Open = false;
-    changed = true;
-  }
-
   return changed ? patch : null;
 }
 

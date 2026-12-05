@@ -42,9 +42,7 @@ interface ToolsDrawerProps {
   live: LivePresentationState;
   assets: Partial<Record<SharedAssetSlotId, ImageAssetRecord>>;
   r1RealCount: number;
-  r2RealCount: number;
   r1FakeCount: number;
-  r2FakeCount: number;
   onUpdateLive: (patch: Partial<LivePresentationState>) => void;
   onSetHighlight: (idx: number) => void;
   onJumpToSlide?: (slideNum: number) => void;
@@ -66,9 +64,7 @@ export const ToolsDrawer: React.FC<ToolsDrawerProps> = ({
   live,
   assets,
   r1RealCount,
-  r2RealCount,
   r1FakeCount,
-  r2FakeCount,
   onUpdateLive,
   onSetHighlight,
   onJumpToSlide,
@@ -84,7 +80,6 @@ export const ToolsDrawer: React.FC<ToolsDrawerProps> = ({
   onChangePin
 }) => {
   const [activeTab, setActiveTab] = useState<ToolsTabId>('survey');
-  const [qrCheckRound, setQrCheckRound] = useState<1 | 2>(1);
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [confirmClearRound, setConfirmClearRound] = useState<1 | 2 | null>(null);
   const [confirmClearFake, setConfirmClearFake] = useState(false);
@@ -102,7 +97,7 @@ export const ToolsDrawer: React.FC<ToolsDrawerProps> = ({
 
   const isInIframe = typeof window !== 'undefined' && window.self !== window.top;
   const publicUrlCheck = validatePublicUrl(live.publicUrl, isInIframe);
-  const testQrUrl = buildHashSurveyUrl(live.publicUrl, qrCheckRound);
+  const testQrUrl = buildHashSurveyUrl(live.publicUrl, 1);
   const shareViewUrl = buildHashShareViewUrl(live.publicUrl);
   const projectorLink =
     typeof window !== 'undefined'
@@ -218,17 +213,17 @@ export const ToolsDrawer: React.FC<ToolsDrawerProps> = ({
             <>
               <section className="space-y-3 rounded-2xl border border-[#C8963E]/35 bg-[#FBF8F1] p-4">
                 <h3 className="text-sm font-bold text-[#1F1A17]">Đóng / mở khảo sát thời gian thực</h3>
-                {([1, 2] as const).map((round) => {
-                  const isOpen = round === 1 ? live.round1Open : live.round2Open;
-                  const realCount = round === 1 ? r1RealCount : r2RealCount;
-                  const fakeCount = round === 1 ? r1FakeCount : r2FakeCount;
+                {([1] as const).map((round) => {
+                  const isOpen = live.round1Open;
+                  const realCount = r1RealCount;
+                  const fakeCount = r1FakeCount;
                   return (
                     <div
                       key={round}
                       className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#1F1A17]/12 bg-[#F6EEDC]/70 p-3"
                     >
                       <div>
-                        <div className="text-sm font-bold">Vòng {round}</div>
+                        <div className="text-sm font-bold">Khảo sát lớp (Slide 4–5)</div>
                         <div className="tabular-nums text-xs text-[#1F1A17]/75">
                           {realCount} phản hồi thật
                           {live.rehearsalMode && fakeCount > 0 ? ` (+${fakeCount} giả)` : ''}
@@ -237,11 +232,7 @@ export const ToolsDrawer: React.FC<ToolsDrawerProps> = ({
                       <div className="flex items-center gap-2">
                         <button
                           type="button"
-                          onClick={() =>
-                            onUpdateLive(
-                              round === 1 ? { round1Open: !isOpen } : { round2Open: !isOpen }
-                            )
-                          }
+                          onClick={() => onUpdateLive({ round1Open: !isOpen })}
                           className={`min-h-[44px] rounded-xl px-3.5 text-xs font-bold ${
                             isOpen
                               ? 'bg-[#2F6F6B] text-white'
@@ -265,7 +256,7 @@ export const ToolsDrawer: React.FC<ToolsDrawerProps> = ({
                 {confirmClearRound !== null && (
                   <div className="rounded-xl border border-[#B3261E]/40 bg-[#B3261E]/10 p-3 text-xs">
                     <p className="font-bold text-[#B3261E]">
-                      Xác nhận xóa toàn bộ kết quả Vòng {confirmClearRound}?
+                      Xác nhận xóa toàn bộ kết quả khảo sát?
                     </p>
                     <div className="mt-2 flex gap-2">
                       <button
@@ -460,21 +451,7 @@ export const ToolsDrawer: React.FC<ToolsDrawerProps> = ({
 
               <section className="space-y-3 rounded-2xl border border-[#C8963E]/35 bg-[#FBF8F1] p-4">
                 <div className="flex items-center justify-between">
-                  <h3 className="text-sm font-bold text-[#1F1A17]">Kiểm tra mã QR</h3>
-                  <div className="flex gap-1.5">
-                    {([1, 2] as const).map((r) => (
-                      <button
-                        key={r}
-                        type="button"
-                        onClick={() => setQrCheckRound(r)}
-                        className={`min-h-[38px] rounded-lg px-3 text-xs font-bold ${
-                          qrCheckRound === r ? 'bg-[#1F1A17] text-white' : 'bg-[#EDE2C8]'
-                        }`}
-                      >
-                        Vòng {r}
-                      </button>
-                    ))}
-                  </div>
+                  <h3 className="text-sm font-bold text-[#1F1A17]">Kiểm tra mã QR khảo sát</h3>
                 </div>
 
                 {testQrUrl ? (
@@ -719,26 +696,16 @@ export const ToolsDrawer: React.FC<ToolsDrawerProps> = ({
                 </button>
               </div>
 
-              <div className="grid grid-cols-2 gap-2.5">
+              <div className="flex">
                 <button
                   type="button"
                   onClick={() => {
                     onUpdateLive({ rehearsalMode: true });
                     void surveyStore.addRehearsalResponses(1, 32);
                   }}
-                  className="min-h-[44px] rounded-xl bg-[#2F6F6B] px-3 text-xs font-bold text-white"
+                  className="min-h-[44px] w-full rounded-xl bg-[#2F6F6B] px-3 text-xs font-bold text-white hover:bg-[#245956]"
                 >
-                  +32 giả V1
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    onUpdateLive({ rehearsalMode: true });
-                    void surveyStore.addRehearsalResponses(2, 32);
-                  }}
-                  className="min-h-[44px] rounded-xl bg-[#2F6F6B] px-3 text-xs font-bold text-white"
-                >
-                  +32 giả V2
+                  +32 phản hồi giả (Khảo sát S4–S5)
                 </button>
               </div>
 

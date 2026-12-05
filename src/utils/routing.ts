@@ -5,7 +5,7 @@ export function parseHashRoute(hash: string, search = ''): AppRoute {
   if (search) {
     const params = new URLSearchParams(search);
     if (params.get('view') === 'survey') {
-      return { view: 'khao-sat', round: params.get('round') === '2' ? 2 : 1 };
+      return { view: 'khao-sat', round: 1 };
     }
   }
 
@@ -38,8 +38,9 @@ export function parseHashRoute(hash: string, search = ''): AppRoute {
   if (normalized === '/khao-sat/1') {
     return { view: 'khao-sat', round: 1 };
   }
+  // Route #/khao-sat/2 disabled (single-round survey only)
   if (normalized === '/khao-sat/2') {
-    return { view: 'khao-sat', round: 2 };
+    return { view: 'picker' };
   }
   return { view: 'picker' };
 }

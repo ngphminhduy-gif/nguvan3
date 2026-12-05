@@ -427,10 +427,8 @@ export function getDecorUrlsForSlide(slideNumber: number): string[] {
     case 3:
       return [DECOR_FILES.dongSon2.src, DECOR_FILES.dongSon6.src];
     case 4:
-    case 9:
       return [DECOR_FILES.trongDongVang.src];
     case 5:
-    case 10:
       return [DECOR_FILES.dongSon4.src];
     case 6:
       return [
@@ -442,6 +440,10 @@ export function getDecorUrlsForSlide(slideNumber: number): string[] {
       return [DECOR_FILES.rongDo.src, DECOR_FILES.mayCuon1.src];
     case 8:
       return [DECOR_FILES.mau2DaiDuoi.src, DECOR_FILES.daiHoaVan2.src];
+    case 9:
+      return [DECOR_FILES.dongSon2.src, DECOR_FILES.hinhHoaSen.src];
+    case 10:
+      return [DECOR_FILES.mau2DaiDuoi.src];
     case 11:
       return [DECOR_FILES.trongDongVang.src, DECOR_FILES.mau2DaiDuoi.src];
     default:

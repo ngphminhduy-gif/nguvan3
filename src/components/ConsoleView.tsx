@@ -652,9 +652,7 @@ export const ConsoleView: React.FC<{ autoRehearsal?: boolean }> = ({
   const projectorConnected = isProjectorAlive(projectorLastSeen, nowTick, 7000);
 
   const r1RealCount = filterVisibleResponses(responses, 1, false, displayLive.round1ClearedAt).length;
-  const r2RealCount = filterVisibleResponses(responses, 2, false, displayLive.round2ClearedAt).length;
   const r1FakeCount = responses.filter((r) => r.round === 1 && r.fake === true).length;
-  const r2FakeCount = responses.filter((r) => r.round === 2 && r.fake === true).length;
 
   return (
     <div className="flex min-h-screen flex-col bg-[#EDE2C8] text-[#1F1A17] lg:h-screen lg:overflow-hidden">
@@ -726,16 +724,11 @@ export const ConsoleView: React.FC<{ autoRehearsal?: boolean }> = ({
           <span
             data-testid="status-surveys"
             className="hidden items-center gap-2 rounded-lg border border-[#1F1A17]/15 bg-white px-2.5 py-1 text-xs font-semibold tabular-nums sm:inline-flex"
-            title="Trạng thái khảo sát Vòng 1 và Vòng 2 (mở Công cụ để bật/tắt)"
+            title="Trạng thái khảo sát (mở Công cụ để bật/tắt)"
           >
             <span className={displayLive.round1Open ? 'font-bold text-[#2F6F6B]' : 'text-[#1F1A17]/70'}>
-              V1: {displayLive.round1Open ? 'MỞ' : 'ĐÓNG'} ({r1RealCount}
+              Khảo sát: {displayLive.round1Open ? 'MỞ' : 'ĐÓNG'} ({r1RealCount}
               {displayLive.rehearsalMode && r1FakeCount > 0 ? `+${r1FakeCount}` : ''})
-            </span>
-            <span className="text-[#1F1A17]/25">|</span>
-            <span className={displayLive.round2Open ? 'font-bold text-[#2F6F6B]' : 'text-[#1F1A17]/70'}>
-              V2: {displayLive.round2Open ? 'MỞ' : 'ĐÓNG'} ({r2RealCount}
-              {displayLive.rehearsalMode && r2FakeCount > 0 ? `+${r2FakeCount}` : ''})
             </span>
           </span>
 
@@ -1052,9 +1045,7 @@ export const ConsoleView: React.FC<{ autoRehearsal?: boolean }> = ({
         live={displayLive}
         assets={assets}
         r1RealCount={r1RealCount}
-        r2RealCount={r2RealCount}
         r1FakeCount={r1FakeCount}
-        r2FakeCount={r2FakeCount}
         onUpdateLive={applyOptimisticPatch}
         onSetHighlight={handleSetHighlight}
         onJumpToSlide={(num) => {
